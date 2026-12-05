@@ -127,7 +127,6 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare game_status text;
 begin
   if auth.uid() is null then raise exception 'Sign in to join the draw.'; end if;
-  if wants_in and (now() at time zone 'Asia/Kolkata')::date < date '2026-12-06' then raise exception 'Opt-in opens on December 6.'; end if;
   select status into game_status from public.game_settings where id = 1 for update;
   if game_status <> 'registration' then raise exception 'The draw has started. Participation is locked.'; end if;
   if wants_in then
