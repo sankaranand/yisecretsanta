@@ -5,7 +5,7 @@ A small, installable member PWA for the Yi Puducherry Christmas child draw. The 
 ## Local setup
 
 1. Create a Supabase project and apply the SQL files in `supabase/migrations/` in filename order. If the initial migration is already applied, apply `202612050002_open_optin_now.sql` to remove the old December 6 opt-in gate.
-2. In Supabase Authentication, enable email confirmation and configure the redirect URL for local development (`http://localhost:5173`) and the eventual Pages domain.
+2. In Supabase Authentication → Email Templates, set both **Confirm signup** and **Magic Link** email bodies to include `{{ .Token }}`. Supabase then sends a 6-digit code, which members enter in the app. Keep email confirmation enabled.
 3. Configure custom SMTP with your AWS SES SMTP endpoint, SMTP username/password for the same AWS region, and a verified sender address. SES must have production access in that region to email unverified recipient addresses. Keep credentials in Supabase's Auth settings; do not add them to this repository.
 4. Create `.env` from `.env.example` and set `VITE_SUPABASE_URL` and the public anon/publishable key. The public key is intended for the browser; never use the service-role key here.
 5. Install dependencies and run `npm run dev`.
@@ -25,7 +25,7 @@ After that, super admins can promote other verified accounts in the admin screen
 - Build command: `npm run build`
 - Build output directory: `dist`
 - Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as Pages build environment variables.
-- Deploy the `dist` output and add its public URL to Supabase Auth's allowed redirect URLs.
+- Deploy the `dist` output. OTP verification happens in the page where the member requested the code, so members do not need to follow a redirect link.
 
 ## Product rules implemented
 
