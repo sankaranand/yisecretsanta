@@ -48,19 +48,27 @@ async function rpc(name, args) {
 }
 function notify(body) { sb.functions.invoke("notify", { body }).catch(() => {}); }
 
-function confirmDialog({ title, text, ok = "Confirm", danger = false }) {
+function confirmDialog({ title, text, ok = "Confirm", danger = false, typeToConfirm = "" }) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
     d.innerHTML = `<h2>${esc(title)}</h2><p>${text}</p>
+      ${typeToConfirm ? `<label for="dlg-type">Type <b>${esc(typeToConfirm)}</b> to confirm</label>
+        <input id="dlg-type" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">` : ""}
       <div class="row"><button class="btn secondary" value="no">Cancel</button>
-      <button class="btn ${danger ? "danger" : ""}" value="yes">${esc(ok)}</button></div>`;
+      <button class="btn ${danger ? "danger" : ""}" value="yes" ${typeToConfirm ? "disabled" : ""}>${esc(ok)}</button></div>`;
     document.body.appendChild(d);
+    const okBtn = d.querySelector('button[value="yes"]');
+    const typed = d.querySelector("#dlg-type");
+    const matches = () => !typeToConfirm || typed.value.trim().toUpperCase() === typeToConfirm;
+    if (typed) typed.addEventListener("input", () => { okBtn.disabled = !matches(); });
     d.addEventListener("click", (e) => {
       const v = e.target.closest("button")?.value;
-      if (v) { d.close(); d.remove(); resolve(v === "yes"); }
+      if (!v || (v === "yes" && !matches())) return;
+      d.close(); d.remove(); resolve(v === "yes");
     });
     d.addEventListener("cancel", () => { d.remove(); resolve(false); });
     d.showModal();
+    (typed || d.querySelector('button[value="no"]')).focus();
   });
 }
 
@@ -600,7 +608,8 @@ $app.addEventListener("click", async (e) => {
       }
       case "draw": {
         const n = S.state.game.participant_count;
-        if (!(await confirmDialog({ title: "Draw now?", text: `${n} participants will be matched. Entries and withdrawals close, and everyone gets an email.`, ok: "Draw now" }))) return;
+        if (!(await confirmDialog({ title: "Run the draw?", typeToConfirm: "DRAW", ok: "Run the draw",
+          text: `<b>${n} participants</b> will be matched. Entries and withdrawals close straight away, and every participant gets an email telling them to open the app and see their Chris Child.` }))) return;
         b.disabled = true;
         await rpc("admin_draw"); notify({ type: "draw" }); await loadState(); render(); return toast("Draw done. Participants are being emailed.");
       }
