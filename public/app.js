@@ -76,7 +76,12 @@ window.addEventListener("hashchange", () => { S.view = (location.hash.slice(2) |
 S.view = location.hash.slice(2) || "home";
 
 /* ---------------- render ---------------- */
+// true while the person has typed something into a form that isn't saved yet
+let dirty = false;
+const isBusyTyping = () => dirty || !!document.activeElement?.closest?.("form[data-form]");
+
 function render() {
+  dirty = false;
   if (!S.session) return renderLogin();
   const st = S.state;
   if (!st) { $app.innerHTML = `<div class="boot">Loading…</div>`; return; }
@@ -525,6 +530,7 @@ $app.addEventListener("submit", async (e) => {
 });
 
 $app.addEventListener("input", (e) => {
+  if (e.target.closest("form[data-form]")) dirty = true;
   if (e.target.dataset.act === "filter") {
     const q = e.target.value.trim().toLowerCase();
     document.querySelectorAll(".people > li").forEach((li) => { li.hidden = q && !li.dataset.name.includes(q); });
@@ -616,12 +622,21 @@ $app.addEventListener("click", async (e) => {
   }
 });
 
-/* refresh messages while the Messages screen is open */
+/* Background refresh: keeps data fresh but never redraws over unsaved typing. */
+async function backgroundRefresh() {
+  if (!S.session || isBusyTyping()) return;
+  try {
+    await loadState();
+    if (S.view === "messages") S.msgs = await rpc("get_my_messages");
+    if (S.view === "wishlists") S.directory = await rpc("get_directory");
+  } catch { return; }
+  if (!isBusyTyping()) render();   // re-check: they may have started typing meanwhile
+}
 setInterval(() => {
-  if (S.session && S.view === "messages" && document.visibilityState === "visible" && !document.activeElement?.matches("textarea")) loadMessages();
+  if (S.view === "messages" && document.visibilityState === "visible") backgroundRefresh();
 }, 20000);
-document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState === "visible" && S.session) { try { await loadState(); S.msgs = null; S.directory = null; render(); } catch {} }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") backgroundRefresh();
 });
 
 /* ---------------- icons ---------------- */
