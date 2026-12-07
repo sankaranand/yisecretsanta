@@ -21,17 +21,21 @@ do $$ begin
   begin perform * from public.messages; raise exception 'FAIL: table readable';
   exception when insufficient_privilege then raise notice 'ok: messages table blocked'; end;
 end $$;
--- pending user can't join
-do $$ begin
-  begin perform public.join_game(); raise exception 'FAIL: pending joined';
-  exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: pending blocked: %', sqlerrm; end;
-end $$;
-select public.get_my_state()->'profile'->>'status' as asha_status;
+-- no approval step: a new sign-up is approved straight away
+select public.get_my_state()->'profile'->>'status' as asha_status_on_signup;
 
 -- admin approves everyone
 select pg_temp.as_user(1);
 select (public.get_my_state()->'profile'->>'is_admin') as admin_is_admin;
-select public.admin_set_user_status(('00000000-0000-0000-0000-00000000000'||i)::uuid,'approved') from generate_series(2,7) i;
+-- removed users are locked out, restored users get back in
+select public.admin_set_user_status('00000000-0000-0000-0000-000000000006','rejected');
+select pg_temp.as_user(6);
+do $$ begin
+  begin perform public.join_game(); raise exception 'FAIL: removed user joined';
+  exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: removed user blocked: %', sqlerrm; end;
+end $$;
+select pg_temp.as_user(1);
+select public.admin_set_user_status('00000000-0000-0000-0000-000000000006','approved');
 
 -- non-admin can't draw
 select pg_temp.as_user(2);
@@ -56,6 +60,25 @@ do $$ declare k int; begin
 end $$;
 select jsonb_array_length(public.get_directory()) as directory_size,
        public.get_directory()->0->'wishlist'->0->>'url' as url_normalised;
+-- RSVP
+select pg_temp.as_user(2); select public.set_rsvp('family', 2);
+select pg_temp.as_user(3); select public.set_rsvp('spouse', null);
+select pg_temp.as_user(4); select public.set_rsvp('cant', 5);
+do $$ begin
+  begin perform public.set_rsvp('family', null); raise exception 'FAIL';
+  exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: family needs kid count: %', sqlerrm; end;
+  begin perform public.set_rsvp('maybe', null); raise exception 'FAIL';
+  exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: bad choice rejected'; end;
+end $$;
+select public.get_my_state()->'rsvp' as chitra_rsvp_kids_cleared;
+select pg_temp.as_user(3); select public.set_rsvp('alone', null);  -- change of mind
+select pg_temp.as_user(2);
+do $$ begin
+  begin perform public.admin_rsvp_summary(); raise exception 'FAIL';
+  exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: members cannot see RSVP summary'; end;
+end $$;
+select pg_temp.as_user(1);
+select s - 'people' as rsvp_counts from public.admin_rsvp_summary() s;
 -- withdraw and rejoin before draw
 select pg_temp.as_user(7); select public.leave_game(); select public.join_game();
 

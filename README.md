@@ -13,7 +13,8 @@ A small installable web app (PWA) for the Yi Puducherry Christmas gift exchange.
 | `public/` | The app. Cloudflare Pages serves this folder. |
 | `public/config.js` | The only file you edit: your Supabase URL and anon key. |
 | `supabase/schema.sql` | The whole database: tables, security rules, draw logic. Run it once. |
-| `supabase/functions/notify/index.ts` | Email notifications (new registration, approval, draw done, new message). |
+| `supabase/functions/notify/index.ts` | Email notifications (draw done, new message). |
+| `supabase/migrations/` | Upgrade scripts for a database set up with an earlier version. See *Updating the database*. |
 | `supabase/email-template-login-code.html` | Login-code email to paste into Supabase. |
 | `tests/` | Database tests used during development (optional). |
 
@@ -31,7 +32,7 @@ A small installable web app (PWA) for the Yi Puducherry Christmas gift exchange.
 ### 2. Create the database
 1. Open `supabase/schema.sql`. Near the top, check that the super admin email is the one you'll log in with (`hello@sankaranand.com`).
 2. In Supabase, go to **SQL Editor → New query**. Paste the whole file and click **Run**. You should see "Success".
-3. The first game is created already: entries close 10 Dec 11:59 pm, draw 11 Dec, Christmas lunch 27 Dec 12:30 pm, budget ₹1,000–₹10,000. You can change all of these later in the app's **Admin → Settings**.
+3. The first game is created already: entries close 10 Dec 11:59 pm, draw 11 Dec, Christmas lunch 27 Dec 11 am at Café des Arts, budget ₹1,000–₹10,000. You can change all of these later in the app's **Admin → Settings**.
 
 ### 3. Login emails through SES
 In Supabase → **Authentication**:
@@ -87,10 +88,10 @@ The app works without this step; members just won't get notification emails. Log
 Every push to `main` redeploys the app automatically.
 
 ### 7. First login and launch
-1. Open the app and log in with `hello@sankaranand.com`. You become super admin automatically and skip approval.
+1. Open the app and log in with `hello@sankaranand.com`. You become super admin automatically.
 2. Check **Admin → Settings**: dates, event name, venue and budget.
 3. Share the link in the Yi group. Ask members to open it and use **Add to Home Screen**.
-4. New sign-ups appear under **Admin → Members → Waiting for approval**. You get an email for each one.
+4. There is no approval step: anyone with the link can register. New sign-ups appear at the top of **Admin → Members** with a **New** label. Before the draw, remove anyone who isn't a member with **Remove access**.
 
 ---
 
@@ -98,9 +99,10 @@ Every push to `main` redeploys the app automatically.
 
 | When | What you do |
 |---|---|
-| Until 10 Dec | Approve members as they register. Members join and add up to 5 wishes. They can withdraw any time before the draw. |
+| Until 10 Dec | Members register and are guided through joining, adding up to 5 wishes and RSVPing for the lunch. They can withdraw any time before the draw. Check **Admin → Members** for names you don't recognise. |
 | 11 Dec | **Admin → Draw → Draw now.** Entries and withdrawals close, and everyone gets an email. If you click it by mistake, **Undo draw** works until the first message is sent. |
 | 11–27 Dec | Members see their Chris Child and message their Chris Child and Chris Mother anonymously. If someone drops out: **Admin → Members → Remove from game**. Their Chris Mother takes over their Chris Child, and nobody else's pairing changes. |
+| Before 27 Dec | **Admin → RSVPs** shows how many are coming alone, with spouse, or with spouse and kids, plus the expected headcount, for booking the venue. **Print** gives a list by name. |
 | 27 Dec | **Admin → Pairings:** turn off blind mode, then **Print** the list for the reveal. |
 | After the event | **Admin → Settings → Mark game complete.** Next year, use **Start new game** there. Members stay registered. |
 
@@ -108,7 +110,27 @@ Every push to `main` redeploys the app automatically.
 
 **Message privacy.** Organisers can't read messages. They see a message only if the person who received it taps **Report**. They can then see who sent it and hide it.
 
+**First-time journey.** After entering the login code and their name, a new member goes through four steps:
+1. How the game works, then **Join the game**.
+2. Add wishes, or skip.
+3. RSVP for the lunch, or decide later.
+4. A pointer to everyone's wishlists.
+
+Anyone who skips a step can finish it later from the home screen, and members can change their RSVP any time before the event.
+
 **Late joiners.** Adding someone after the draw would mean changing at least one existing pairing, so entries stay closed once the draw is done.
+
+---
+
+## Updating the database
+If you ran `schema.sql` before these features were added, run these once, in order, in **Supabase → SQL Editor**:
+
+| Script | What it does |
+|---|---|
+| `supabase/migrations/002_no_approval.sql` | Removes the approval step and lets in anyone still waiting. |
+| `supabase/migrations/003_rsvp.sql` | Adds the RSVP. Sets the lunch to 27 Dec, 11 am at Café des Arts, with the invitation text. |
+
+A fresh install only needs `schema.sql`.
 
 ---
 

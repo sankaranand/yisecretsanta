@@ -108,6 +108,29 @@ textarea { min-height: 88px; resize: vertical; }
   background: repeating-linear-gradient(135deg, var(--saffron) 0 14px, transparent 14px 28px); opacity: .9; }
 .welcome .form { max-width: 460px; width: 100%; margin: -28px auto 0; padding: 0 16px 40px; position: relative; }
 
+/* ---------- First-time journey ---------- */
+.step-count { display: flex; align-items: center; gap: 6px; margin: 0 0 14px; }
+.step-count span:not(.txt) { width: 28px; height: 5px; border-radius: 3px; background: var(--line); }
+.step-count span.on { background: var(--saffron); }
+.step-count .txt { font-size: .8rem; color: var(--muted); margin-left: 6px; }
+.howto { margin: 14px 0 12px; padding-left: 1.4em; }
+.howto li { margin: 0 0 10px; padding-left: 4px; }
+.howto li::marker { font-family: var(--head); font-weight: 800; color: var(--saffron-dk); }
+
+/* ---------- Invitation & RSVP ---------- */
+.invite { border-top: 5px solid var(--saffron); }
+.invite-when { font-family: var(--head); font-weight: 700; font-size: 1.05rem; margin: 0; }
+.rsvp-box { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.rsvp fieldset { border: 0; margin: 0; padding: 0; }
+.rsvp legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
+.opt-row { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; padding: 12px 14px; border: 1.5px solid var(--line);
+  border-radius: 11px; font-weight: 400; cursor: pointer; background: #fff; }
+.opt-row input { width: 20px; height: 20px; accent-color: var(--saffron); flex: none; margin: 0; }
+.opt-row:has(input:checked) { border-color: var(--saffron); background: #fff7f1; }
+.headcount { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.headcount > div { background: var(--frost); border-radius: 11px; padding: 12px; display: flex; flex-direction: column; }
+.headcount .big { font-family: var(--head); font-weight: 800; font-size: 1.7rem; line-height: 1.1; }
+
 /* ---------- Timeline (real sequence of dates) ---------- */
 .timeline { list-style: none; margin: 0; padding: 0; }
 .timeline li { position: relative; padding: 0 0 16px 30px; }

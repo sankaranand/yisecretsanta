@@ -97,6 +97,7 @@ function render() {
   if (!p.full_name) return renderProfileForm(true);
   if (p.status === "pending") return renderShell(pendingView(), false);
   if (p.status === "rejected") return renderShell(rejectedView(), false);
+  if (S.onboard) return renderShell(onboardView(), false);
 
   const allowed = tabsFor(st).map((t) => t.id);
   if (!allowed.includes(S.view)) S.view = "home";
@@ -206,8 +207,102 @@ function pendingView() {
     <button class="btn secondary" data-act="refresh">Check again</button></div>`;
 }
 function rejectedView() {
-  return `<div class="panel"><h1>Registration not approved</h1>
-    <p style="margin-top:10px">This app is for ${esc(CFG.CHAPTER || "Yi")} members. If you think this is a mistake, contact the chapter organisers.</p></div>`;
+  return `<div class="panel"><h1>Access removed</h1>
+    <p style="margin-top:10px">This app is for ${esc(CFG.CHAPTER || "Yi")} members, and the organisers have removed your access. If you think this is a mistake, contact them.</p></div>`;
+}
+
+/* ---------- RSVP ---------- */
+const RSVP = [
+  ["alone", "Coming alone"],
+  ["spouse", "Coming with spouse"],
+  ["family", "Coming with spouse and kids"],
+  ["cant", "Can't make it, I'll collect my gift later"],
+];
+const rsvpLabel = (c, kids) => c === "family" && kids ? `Coming with spouse and ${kids} ${kids === 1 ? "kid" : "kids"}` : (RSVP.find((o) => o[0] === c) || [, "Not answered"])[1];
+
+function inviteHtml(g) {
+  const when = g.event_at ? fmtDate(g.event_at, true) : "";
+  return `<p class="invite-when">${esc(when)}${g.venue ? `<br>${esc(g.venue)}` : ""}</p>
+    ${g.event_details ? `<p style="margin:8px 0 0">${esc(g.event_details)}</p>` : ""}`;
+}
+
+function rsvpFormHtml(st, saveLabel) {
+  const cur = st.rsvp?.choice || "", kids = st.rsvp?.kids || "";
+  return `<form data-form="rsvp" class="rsvp" novalidate>
+    <fieldset><legend>Will you be there?</legend>
+    ${RSVP.map(([v, l]) => `<label class="opt-row"><input type="radio" name="choice" value="${v}" ${cur === v ? "checked" : ""}><span>${esc(l)}</span></label>`).join("")}
+    </fieldset>
+    <div class="kids" ${cur === "family" ? "" : "hidden"}><label for="rk">How many kids?</label>
+      <input id="rk" name="kids" type="number" min="1" max="10" inputmode="numeric" value="${esc(kids)}" style="max-width:120px"></div>
+    <div class="error" hidden></div>
+    <button class="btn sm" style="margin-top:14px">${esc(saveLabel)}</button>
+    ${cur ? `<p class="small muted" style="margin:10px 0 0">You can change this any time before the event.</p>` : ""}
+  </form>`;
+}
+
+function rsvpCardHtml(st) {
+  const g = st.game;
+  if (!st.joined || g.status === "complete" || !g.event_at) return "";
+  const cur = st.rsvp?.choice;
+  const open = S.rsvpEditing || !cur;
+  return `<div class="section"><h2>You're invited: ${esc(g.event_label || "Christmas event")}</h2>
+    <div class="panel invite">${inviteHtml(g)}
+      <div class="rsvp-box">${open ? rsvpFormHtml(st, cur ? "Update RSVP" : "Send RSVP")
+        : `<p style="margin:0"><b>Your RSVP:</b> ${esc(rsvpLabel(cur, st.rsvp.kids))}</p>
+           <button class="linkbtn small" data-act="rsvp-change">Change my RSVP</button>`}</div>
+    </div></div>`;
+}
+
+/* ---------- first-time journey: join → wishes → RSVP → see who's in ---------- */
+const budgetText = (g) => g.budget_min && g.budget_max ? `${inr(g.budget_min)} to ${inr(g.budget_max)}`
+  : g.budget_max ? `up to ${inr(g.budget_max)}` : g.budget_min ? `from ${inr(g.budget_min)}` : "";
+
+function onboardView() {
+  const st = S.state, g = st.game, p = st.profile;
+  const first = esc(p.full_name.split(" ")[0]);
+  const order = ["join", "wish", "rsvp", "done"];
+  const at = order.indexOf(S.onboard);
+  const progress = `<p class="step-count" aria-label="Step ${at + 1} of ${order.length}">${order.map((_, i) =>
+    `<span class="${i <= at ? "on" : ""}"></span>`).join("")}<span class="txt">Step ${at + 1} of ${order.length}</span></p>`;
+  const event = esc(g.event_label || "Christmas event");
+
+  if (S.onboard === "join") {
+    const budget = budgetText(g);
+    return `${progress}<h1>Welcome, ${first}</h1>
+      <p style="margin-top:10px">${esc(g.title)} is our Christmas gift exchange. Here's how it works.</p>
+      <ol class="howto">
+        <li><b>Join and share a wishlist</b>${g.opt_in_closes_at ? ` by ${esc(fmtDate(g.opt_in_closes_at))}` : ""}. Up to 5 gift ideas, all optional.</li>
+        <li><b>Get your Chris Child</b>${g.draw_at ? ` on ${esc(fmtDate(g.draw_at))}` : ""}. That's the person you buy a gift for${budget ? `, budget ${budget}` : ""}.</li>
+        <li><b>Swap gifts at the ${event}</b>${g.event_at ? ` on ${esc(fmtDate(g.event_at, true))}` : ""}. That's where everyone finds out who their Chris Mother was.</li>
+      </ol>
+      <p class="small muted">In between, you can send anonymous messages to your Chris Child and your Chris Mother right here.</p>
+      <button class="btn block" data-act="join">Join the game</button>
+      <p class="small muted" style="margin-top:12px">${g.participant_count} ${g.participant_count === 1 ? "member has" : "members have"} joined so far.
+        <button class="linkbtn small" data-act="onboard-skip">Not now</button></p>`;
+  }
+  if (S.onboard === "wish") {
+    const n = (st.wishlist || []).length;
+    return `${progress}<h1>You're in, ${first}</h1>
+      <p style="margin-top:10px">Now add a few gift ideas so your Chris Mother knows what you'd like. Everyone in the game can see your wishlist, and you can change it until the ${event}.</p>
+      ${myWishlistHtml(true)}
+      <button class="btn block ${n ? "" : "secondary"}" style="margin-top:16px" data-act="onboard-next">${n ? "Continue" : "Skip for now"}</button>`;
+  }
+  if (S.onboard === "rsvp") {
+    return `${progress}<h1>You're invited</h1>
+      <p style="margin-top:10px">Join us for the ${event}.</p>
+      <div class="panel invite" style="margin-top:14px">${inviteHtml(g)}<div class="rsvp-box">${rsvpFormHtml(st, "Send RSVP")}</div></div>
+      <p class="small muted" style="margin-top:12px">Not sure yet? <button class="linkbtn small" data-act="onboard-rsvp-later">Decide later</button></p>`;
+  }
+  // done
+  const others = Math.max(0, g.participant_count - 1);
+  const rsvpLine = st.rsvp?.choice ? `<p class="small muted">Your RSVP: ${esc(rsvpLabel(st.rsvp.choice, st.rsvp.kids))}. You can change it from the home screen.</p>` : "";
+  return `${progress}<h1>You're all set</h1>
+    <p style="margin-top:10px">You're in the draw for ${esc(g.title)}.${g.draw_at ? ` On ${esc(fmtDate(g.draw_at))} you'll see your Chris Child here, and we'll email you when it's ready.` : ""}</p>
+    <div class="panel" style="margin-top:18px"><h2>See who else has joined</h2>
+      <p style="margin-top:6px">${others ? `${others} other ${others === 1 ? "member is" : "members are"} in the game.` : "You're the first one in!"} Browse their wishlists. One of them will be your Chris Child.</p>
+      <button class="btn" data-act="onboard-finish" data-v="wishlists">See who's joined</button></div>
+    ${rsvpLine}
+    <button class="btn secondary block" style="margin-top:12px" data-act="onboard-finish" data-v="home">Go to home</button>`;
 }
 
 /* ---------- home ---------- */
@@ -248,7 +343,10 @@ function homeView() {
       main = `<div class="ok-note"><h2>You're in the draw for ${esc(g.title)}, ${esc(p.full_name.split(" ")[0])}</h2>
         <p class="small" style="margin:6px 0 0">${g.participant_count} members have joined. You can withdraw any time before the draw.
         <button class="linkbtn small" data-act="leave">Withdraw from the game</button></p></div>
-        ${myWishlistHtml()}`;
+        ${rsvpCardHtml(st)}
+        ${myWishlistHtml()}
+        <div class="section"><h2>Who's in</h2><div class="panel"><p>${g.participant_count - 1 > 0 ? `${g.participant_count - 1} other ${g.participant_count - 1 === 1 ? "member has" : "members have"} joined. One of them will be your Chris Child.` : "You're the first one in. Share the app link in the group!"}</p>
+          <button class="btn secondary sm" data-act="go" data-v="wishlists">See everyone's wishlists</button></div></div>`;
     }
   } else if (!st.joined) {
     main = `<div class="panel"><h1>The draw has happened</h1><p class="muted" style="margin-top:8px">Entries for ${esc(g.title)} are closed. See you at the next one!</p></div>`;
@@ -257,7 +355,7 @@ function homeView() {
       <div class="section"><h2>Your Chris Mother</h2><div class="panel">
         <p>Someone is shopping for you. You'll find out who at the ${esc(g.event_label || "Christmas event")}.</p>
         ${g.status === "drawn" && st.has_mother ? `<button class="btn secondary sm" data-act="go-thread" data-t="mother">Send an anonymous message</button>` : ""}
-      </div></div>` + myWishlistHtml();
+      </div></div>` + rsvpCardHtml(st) + myWishlistHtml();
     if (g.status === "complete") main = `<div class="ok-note" style="margin-bottom:16px"><h2>Thanks for playing!</h2><p class="small" style="margin:6px 0 0">${esc(g.title)} is complete.</p></div>` + main;
   }
   return main + schedule + `<p class="small muted" style="margin-top:24px">Logged in as ${esc(p.full_name)} (${esc(p.email)}). <button class="linkbtn small" data-act="go" data-v="profile">Edit my details</button></p>`;
@@ -284,7 +382,7 @@ function childTagHtml() {
     ${S.state.game.status === "drawn" ? `<div class="row" style="margin-top:14px"><button class="btn sm" data-act="go-thread" data-t="child">Message ${esc(c.full_name.split(" ")[0])} anonymously</button></div>` : ""}`;
 }
 
-function myWishlistHtml() {
+function myWishlistHtml(bare = false) {
   const st = S.state, list = st.wishlist || [];
   const canEdit = st.game.status !== "complete";
   const editing = S.editWish;
@@ -301,9 +399,10 @@ function myWishlistHtml() {
       <div class="row" style="margin-top:14px"><button class="btn sm">${editing ? "Save wish" : "Add wish"}</button>
       ${editing || list.length ? `<button type="button" class="btn secondary sm" data-act="wish-cancel">Cancel</button>` : ""}</div>
     </form>` : "";
+  const panel = `<div class="panel">${wishItemsHtml(list, { edit: canEdit, empty: "Nothing yet. Add up to 5 gift ideas." })}${form}${addBtn}</div>`;
+  if (bare) return panel;
   return `<div class="section"><h2>My wishlist</h2>
-    <p class="small muted">Optional. Your Chris Mother sees this, and so does everyone in the game.</p>
-    <div class="panel">${wishItemsHtml(list, { edit: canEdit, empty: "Nothing yet. Add up to 5 gift ideas." })}${form}${addBtn}</div></div>`;
+    <p class="small muted">Optional. Your Chris Mother sees this, and so does everyone in the game.</p>${panel}</div>`;
 }
 
 /* ---------- directory ---------- */
@@ -360,12 +459,13 @@ function scrollThread() { const c = document.querySelector(".composer"); if (c) 
 /* ---------- admin ---------- */
 function adminView() {
   const A = S.admin, g = S.state.game;
-  const tabs = [["people", "Members"], ["game", "Settings"], ["draw", "Draw"], ["pairs", "Pairings"], ["reports", "Reports"]];
+  const tabs = [["people", "Members"], ["rsvp", "RSVPs"], ["game", "Settings"], ["draw", "Draw"], ["pairs", "Pairings"], ["reports", "Reports"]];
   const nav = `<div class="adm-nav noprint" role="group" aria-label="Admin sections">${tabs.map(([id, l]) =>
     `<button data-act="adm-tab" data-t="${id}" aria-pressed="${A.tab === id}">${l}</button>`).join("")}</div>`;
   let body = "";
   if (A.tab === "people") body = adminPeople();
   if (A.tab === "game") body = adminGame(g);
+  if (A.tab === "rsvp") body = adminRsvp(g);
   if (A.tab === "draw") body = adminDraw(g);
   if (A.tab === "pairs") body = adminPairs();
   if (A.tab === "reports") body = adminReports();
@@ -375,24 +475,56 @@ function adminView() {
 function adminPeople() {
   if (!S.admin.users) { loadAdmin("users"); return `<p class="muted">Loading members…</p>`; }
   const g = S.state.game;
-  const users = S.admin.users;
-  const pending = users.filter((u) => u.status === "pending");
-  const row = (u) => `<li><div class="top"><span class="nm">${esc(u.full_name || "(no name yet)")}</span>
+  const users = [...S.admin.users].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const isNew = (u) => Date.now() - Date.parse(u.created_at) < 48 * 3600 * 1000;
+  const row = (u) => `<li><div class="top"><span class="nm">${esc(u.full_name || "(hasn't entered a name yet)")}</span>
       ${u.is_admin ? '<span class="pill orange">Super admin</span>' : ""}
-      ${u.status === "pending" ? '<span class="pill orange">Waiting</span>' : u.status === "rejected" ? '<span class="pill red">Rejected</span>' : ""}
+      ${u.status === "rejected" ? '<span class="pill red">Access removed</span>' : ""}
+      ${u.status !== "rejected" && isNew(u) ? '<span class="pill orange">New</span>' : ""}
       ${u.joined ? `<span class="pill green">In game · ${u.wish_count} ${u.wish_count === 1 ? "wish" : "wishes"}</span>` : ""}</div>
-    <div class="small muted">${esc(u.email)}${u.mobile ? " · " + esc(u.mobile) : ""}</div>
+    <div class="small muted">${esc(u.email)}${u.mobile ? " · " + esc(u.mobile) : ""} · registered ${esc(fmtDate(u.created_at))}</div>
+    ${u.joined ? `<div class="small">RSVP: ${esc(rsvpLabel(u.rsvp, u.rsvp_kids))}</div>` : ""}
     ${u.id === S.state.profile.id ? "" : `<div class="acts">
-      ${u.status !== "approved" ? `<button class="linkbtn" data-act="u-status" data-id="${u.id}" data-s="approved">Approve</button>` : ""}
-      ${u.status === "pending" ? `<button class="linkbtn warn" data-act="u-status" data-id="${u.id}" data-s="rejected">Reject</button>` : ""}
-      ${u.status === "approved" && !u.joined ? `<button class="linkbtn warn" data-act="u-status" data-id="${u.id}" data-s="rejected">Revoke access</button>` : ""}
+      ${u.status === "rejected" ? `<button class="linkbtn" data-act="u-status" data-id="${u.id}" data-s="approved">Restore access</button>` : ""}
+      ${u.status === "approved" && (!u.joined || g.status === "open") ? `<button class="linkbtn warn" data-act="u-status" data-id="${u.id}" data-s="rejected" data-n="${esc(u.full_name || u.email)}">Remove access</button>` : ""}
       ${u.status === "approved" ? `<button class="linkbtn" data-act="u-admin" data-id="${u.id}" data-on="${!u.is_admin}">${u.is_admin ? "Remove super admin" : "Make super admin"}</button>` : ""}
       ${u.joined && g.status !== "complete" ? `<button class="linkbtn warn" data-act="u-remove" data-id="${u.id}" data-n="${esc(u.full_name)}">Remove from game</button>` : ""}
     </div>`}</li>`;
-  return `${pending.length ? `<h2>Waiting for approval (${pending.length})</h2><div class="panel" style="margin:10px 0 22px"><ul class="ulist">${pending.map(row).join("")}</ul></div>` : ""}
-    <h2>All members (${users.length})</h2>
-    <p class="small muted" style="margin-top:4px">${users.filter((u) => u.joined).length} in the game. Mobile numbers are visible only here.</p>
-    <div class="panel" style="margin-top:10px"><ul class="ulist">${users.filter((u) => u.status !== "pending").map(row).join("") || '<li class="muted">No members yet.</li>'}</ul></div>`;
+  const joined = users.filter((u) => u.joined).length;
+  return `<h2>Members (${users.length})</h2>
+    <p class="small muted" style="margin-top:4px">${joined} in the game. Anyone with the link can register, so check new names before the draw and remove anyone who isn't a member. Newest first; mobile numbers are visible only here.</p>
+    <div class="panel" style="margin-top:10px"><ul class="ulist">${users.map(row).join("") || '<li class="muted">No members yet.</li>'}</ul></div>`;
+}
+
+function adminRsvp(g) {
+  if (!S.admin.rsvp) { loadAdmin("rsvp"); return `<p class="muted">Loading RSVPs…</p>`; }
+  const R = S.admin.rsvp;
+  const heads = R.alone + 2 * R.spouse + 2 * R.family + R.kids;
+  const adults = R.alone + 2 * R.spouse + 2 * R.family;
+  const rows = [
+    ["Coming alone", R.alone, R.alone],
+    ["Coming with spouse", R.spouse, 2 * R.spouse],
+    ["Coming with spouse and kids", R.family, 2 * R.family + R.kids],
+    ["Can't make it", R.cant, 0],
+    ["Not answered yet", R.pending, null],
+  ];
+  const group = (key, title) => {
+    const list = R.people.filter((p) => (p.rsvp || null) === key);
+    return list.length ? `<h3 style="margin:16px 0 6px">${esc(title)} (${list.length})</h3>
+      <p class="small" style="margin:0">${list.map((p) => esc(p.name) + (key === "family" && p.kids ? ` (+${p.kids} ${p.kids === 1 ? "kid" : "kids"})` : "")).join(", ")}</p>` : "";
+  };
+  return `<div class="panel"><div class="row noprint" style="justify-content:space-between"><h2>RSVPs: ${esc(g.event_label || "event")}</h2>
+      <button class="btn secondary sm" data-act="print">Print</button></div>
+    <h2 class="print-only">${esc(g.title)}: RSVPs for ${esc(g.event_label || "the event")}</h2>
+    <p class="small muted" style="margin:4px 0 12px">${esc(g.event_at ? fmtDate(g.event_at, true) : "")}${g.venue ? " · " + esc(g.venue) : ""}</p>
+    <div class="headcount"><div><span class="big">${heads}</span><span class="small muted">expected people</span></div>
+      <div><span class="big">${adults}</span><span class="small muted">adults</span></div>
+      <div><span class="big">${R.kids}</span><span class="small muted">kids</span></div></div>
+    <table class="pairs" style="margin-top:14px"><thead><tr><th>Response</th><th>Members</th><th>People</th></tr></thead>
+    <tbody>${rows.map(([l, n, p]) => `<tr><td>${esc(l)}</td><td>${n}</td><td>${p === null ? "–" : p}</td></tr>`).join("")}</tbody></table>
+    <p class="small muted" style="margin:10px 0 0">People = members plus their spouse and kids. Only members who joined the game are invited.</p></div>
+    <div class="panel">${group("alone", "Coming alone")}${group("spouse", "Coming with spouse")}${group("family", "Coming with spouse and kids")}${group("cant", "Can't make it")}${group(null, "Not answered yet")}
+      ${R.people.length ? "" : '<p class="muted" style="margin:0">Nobody has joined the game yet.</p>'}</div>`;
 }
 
 function adminGame(g) {
@@ -407,6 +539,7 @@ function adminGame(g) {
     <div><label for="gv">Venue</label><input id="gv" name="venue" type="text" value="${esc(g.venue || "")}"></div></div>
     <div class="grid2"><div><label for="bmin">Budget from (₹)</label><input id="bmin" name="budget_min" type="number" min="0" step="100" value="${g.budget_min ?? ""}"></div>
     <div><label for="bmax">Budget up to (₹)</label><input id="bmax" name="budget_max" type="number" min="0" step="100" value="${g.budget_max ?? ""}"></div></div>
+    <label for="gx">Invitation text <span class="opt">(shown with the RSVP)</span></label><textarea id="gx" name="event_details" maxlength="500">${esc(g.event_details || "")}</textarea>
     <label for="gn">Note for members <span class="opt">(optional)</span></label><textarea id="gn" name="notes" maxlength="500">${esc(g.notes || "")}</textarea>
     <button class="btn" style="margin-top:16px">Save settings</button>
   </form>
@@ -464,6 +597,7 @@ async function loadAdmin(what) {
     if (what === "users") S.admin.users = await rpc("admin_list_users");
     if (what === "pairs") S.admin.pairs = await rpc("admin_pairings");
     if (what === "reported") S.admin.reported = await rpc("admin_reported_messages");
+    if (what === "rsvp") S.admin.rsvp = await rpc("admin_rsvp_summary");
   } catch (e) { toast(errText(e)); }
   if (S.view === "admin") render();
 }
@@ -503,7 +637,8 @@ $app.addEventListener("submit", async (e) => {
       const wasFirst = !S.state.profile.full_name;
       await rpc("update_my_profile", { p_full_name: fd.full_name || "", p_mobile: fd.mobile || "" });
       await loadState();
-      if (wasFirst && S.state.profile.status === "pending") notify({ type: "signup" });
+      const g = S.state.game;
+      if (wasFirst && g && g.opt_in_open && !S.state.joined) S.onboard = "join";
       if (!wasFirst) { toast("Details saved"); S.view = "home"; location.hash = "#/home"; }
       return render();
     }
@@ -514,6 +649,16 @@ $app.addEventListener("submit", async (e) => {
       S.editWish = null; S.addingWish = false; S.directory = null;
       await loadState(); render();
       toast(editing ? "Wish saved" : "Wish added");
+      return;
+    }
+    if (kind === "rsvp") {
+      if (!fd.choice) return showErr("Choose one of the options.");
+      const kids = fd.choice === "family" ? parseInt(fd.kids, 10) : null;
+      if (fd.choice === "family" && !(kids >= 1 && kids <= 10)) return showErr("Tell us how many kids are coming.");
+      await rpc("set_rsvp", { p_choice: fd.choice, p_kids: kids });
+      await loadState(); S.rsvpEditing = false;
+      if (S.onboard === "rsvp") { S.onboard = "done"; window.scrollTo(0, 0); }
+      render(); toast(fd.choice === "cant" ? "Thanks for letting us know" : "RSVP saved. See you there!");
       return;
     }
     if (kind === "msg") {
@@ -528,7 +673,7 @@ $app.addEventListener("submit", async (e) => {
       await rpc("admin_update_game", { p: {
         title: fd.title, opt_in_closes_at: fromLocalInput(fd.opt_in_closes_at), draw_at: fromLocalInput(fd.draw_at),
         event_at: fromLocalInput(fd.event_at), event_label: fd.event_label, venue: fd.venue,
-        budget_min: fd.budget_min, budget_max: fd.budget_max, notes: fd.notes } });
+        budget_min: fd.budget_min, budget_max: fd.budget_max, notes: fd.notes, event_details: fd.event_details } });
       await loadState(); render(); toast("Settings saved");
       return;
     }
@@ -548,6 +693,11 @@ $app.addEventListener("input", (e) => {
 });
 
 $app.addEventListener("change", async (e) => {
+  if (e.target.name === "choice") {
+    const f = e.target.closest("form"); const k = f?.querySelector(".kids");
+    if (k) { k.hidden = e.target.value !== "family"; if (!k.hidden) f.querySelector("#rk").focus(); }
+    dirty = true;
+  }
   if (e.target.dataset.act === "blind") {
     const on = e.target.checked;
     if (!on && !(await confirmDialog({ title: "Turn off blind mode?", text: "You'll see every pairing, including who your own Chris Mother is.", ok: "Show pairings" }))) {
@@ -572,7 +722,18 @@ $app.addEventListener("click", async (e) => {
         if (Date.now() < S.login.resendAt) return toast("You can ask for a new code in a few seconds.");
         return sendCode(S.login.email);
       case "join":
-        b.disabled = true; await rpc("join_game"); await loadState(); render(); return toast("You're in! Add your wishlist below.");
+        b.disabled = true; await rpc("join_game"); await loadState();
+        S.onboard = "wish"; S.addingWish = !(S.state.wishlist || []).length;
+        window.scrollTo(0, 0); return render();
+      case "onboard-rsvp-later": S.onboard = "done"; window.scrollTo(0, 0); return render();
+      case "rsvp-change": S.rsvpEditing = true; return render();
+      case "onboard-skip": S.onboard = null; S.view = "home"; location.hash = "#/home"; return render();
+      case "onboard-next": S.onboard = S.state.game.event_at && !S.state.rsvp?.choice ? "rsvp" : "done"; S.editWish = null; S.addingWish = false; window.scrollTo(0, 0); return render();
+      case "onboard-finish": {
+        S.onboard = null; const v = b.dataset.v;
+        if (S.view === v) return render();
+        return setView(v);
+      }
       case "leave":
         if (!(await confirmDialog({ title: "Withdraw from the game?", text: "You won't be in the draw. Your wishlist stays saved in case you join again before entries close.", ok: "Withdraw", danger: true }))) return;
         await rpc("leave_game"); S.directory = null; await loadState(); render(); return toast("You've withdrawn");
@@ -588,13 +749,12 @@ $app.addEventListener("click", async (e) => {
         await rpc("report_message", { p_id: id }); await loadMessages(); return toast("Reported to the organisers");
       // admin
       case "adm-tab": S.admin.tab = b.dataset.t; S.admin.users = S.admin.tab === "people" ? null : S.admin.users;
-        if (S.admin.tab === "pairs") S.admin.pairs = null; if (S.admin.tab === "reports") S.admin.reported = null; return render();
+        if (S.admin.tab === "pairs") S.admin.pairs = null; if (S.admin.tab === "rsvp") S.admin.rsvp = null; if (S.admin.tab === "reports") S.admin.reported = null; return render();
       case "u-status": {
         const s = b.dataset.s;
-        if (s === "rejected" && !(await confirmDialog({ title: "Remove access?", text: "This person won't be able to use the app.", ok: "Remove access", danger: true }))) return;
+        if (s === "rejected" && !(await confirmDialog({ title: `Remove ${b.dataset.n || "this person"}?`, text: "They won't be able to use the app, and they're taken out of the game if they joined. You can restore access later.", ok: "Remove access", danger: true }))) return;
         await rpc("admin_set_user_status", { p_user: id, p_status: s });
-        if (s === "approved") notify({ type: "approved", user_id: id });
-        S.admin.users = null; render(); return toast(s === "approved" ? "Approved" : "Access removed");
+        S.admin.users = null; render(); return toast(s === "approved" ? "Access restored" : "Access removed");
       }
       case "u-admin": {
         const on = b.dataset.on === "true";

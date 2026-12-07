@@ -23,7 +23,7 @@ create table if not exists public.profiles (
   email           text not null,
   full_name       text not null default '',
   mobile          text,
-  status          text not null default 'pending'
+  status          text not null default 'approved'
                   check (status in ('pending','approved','rejected')),
   is_admin        boolean not null default false,
   blind_mode      boolean not null default true,
@@ -45,6 +45,7 @@ create table if not exists public.games (
   budget_min        int,
   budget_max        int,
   notes             text,
+  event_details     text,
   drawn_at          timestamptz,
   completed_at      timestamptz,
   created_at        timestamptz not null default now()
@@ -55,6 +56,9 @@ create table if not exists public.participants (
   game_id    uuid not null references public.games(id) on delete cascade,
   user_id    uuid not null references public.profiles(id) on delete cascade,
   joined_at  timestamptz not null default now(),
+  rsvp       text check (rsvp in ('alone','spouse','family','cant')),
+  rsvp_kids  int check (rsvp_kids between 0 and 10),
+  rsvp_at    timestamptz,
   primary key (game_id, user_id)
 );
 
@@ -118,8 +122,8 @@ begin
   values (new.id, lower(new.email),
           coalesce(left(btrim(new.raw_user_meta_data->>'full_name'), 80), ''),
           nullif(left(btrim(new.raw_user_meta_data->>'mobile'), 20), ''),
-          case when boot then 'approved' else 'pending' end,
-          boot, boot)
+          'approved',   -- no approval step: everyone with the link can register
+          boot, true)
   on conflict (id) do nothing;
   return new;
 end $$;
@@ -140,7 +144,7 @@ declare p profiles;
 begin
   select * into p from profiles where id = auth.uid();
   if p.id is null then raise exception 'Please log in first.'; end if;
-  if p.status <> 'approved' then raise exception 'Your registration is waiting for approval.'; end if;
+  if p.status <> 'approved' then raise exception 'Your access to this app has been removed. Contact the organisers.'; end if;
   return p;
 end $$;
 
@@ -172,6 +176,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
     'opt_in_closes_at', g.opt_in_closes_at, 'draw_at', g.draw_at,
     'event_at', g.event_at, 'event_label', g.event_label, 'venue', g.venue,
     'budget_min', g.budget_min, 'budget_max', g.budget_max, 'notes', g.notes,
+    'event_details', g.event_details,
     'drawn_at', g.drawn_at,
     'participant_count', (select count(*) from participants p where p.game_id = g.id),
     'opt_in_open', (g.status = 'open' and (g.opt_in_closes_at is null or now() <= g.opt_in_closes_at))
@@ -203,6 +208,8 @@ begin
 
   joined := exists (select 1 from participants where game_id = g.id and user_id = p.id);
   result := result || jsonb_build_object('joined', joined,
+                                         'rsvp', (select jsonb_build_object('choice', rsvp, 'kids', rsvp_kids)
+                                                  from participants where game_id = g.id and user_id = p.id),
                                          'wishlist', _wishlist_json(g.id, p.id));
 
   if joined and g.status in ('drawn','complete') then
@@ -379,6 +386,23 @@ begin
   if not found then raise exception 'You can only report messages sent to you.'; end if;
 end $$;
 
+-- RSVP for the event. Participants can change it any time until the game is complete.
+create or replace function public.set_rsvp(p_choice text, p_kids int) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare r record;
+begin
+  select * into r from _require_participant();
+  if (r.g).status = 'complete' then raise exception 'This game is finished.'; end if;
+  if p_choice not in ('alone','spouse','family','cant') then raise exception 'Choose one of the options.'; end if;
+  if p_choice = 'family' and (p_kids is null or p_kids < 1 or p_kids > 10) then
+    raise exception 'Tell us how many kids are coming (1 to 10).';
+  end if;
+  update participants set rsvp = p_choice,
+                          rsvp_kids = case when p_choice = 'family' then p_kids else null end,
+                          rsvp_at = now()
+  where game_id = (r.g).id and user_id = (r.p).id;
+end $$;
+
 -- =====================================================================
 -- ADMIN FUNCTIONS
 -- =====================================================================
@@ -394,6 +418,8 @@ begin
       'id', p.id, 'email', p.email, 'full_name', p.full_name, 'mobile', p.mobile,
       'status', p.status, 'is_admin', p.is_admin, 'created_at', p.created_at,
       'joined', exists (select 1 from participants pt where pt.game_id = g.id and pt.user_id = p.id),
+      'rsvp', (select pt.rsvp from participants pt where pt.game_id = g.id and pt.user_id = p.id),
+      'rsvp_kids', (select pt.rsvp_kids from participants pt where pt.game_id = g.id and pt.user_id = p.id),
       'wish_count', (select count(*) from wishlist_items w where w.game_id = g.id and w.user_id = p.id))
       order by (p.status = 'pending') desc, lower(p.full_name))
     from profiles p join auth.users u on u.id = p.id
@@ -455,7 +481,8 @@ begin
     venue            = nullif(btrim(p->>'venue'), ''),
     budget_min       = (nullif(p->>'budget_min',''))::int,
     budget_max       = (nullif(p->>'budget_max',''))::int,
-    notes            = nullif(btrim(p->>'notes'), '')
+    notes            = nullif(btrim(p->>'notes'), ''),
+    event_details    = nullif(btrim(p->>'event_details'), '')
   where id = g.id;
 end $$;
 
@@ -600,6 +627,26 @@ begin
           g.event_label, g.budget_min, g.budget_max);
 end $$;
 
+
+-- Head count for planning the event.
+create or replace function public.admin_rsvp_summary() returns jsonb
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare g games;
+begin
+  perform _require_admin();
+  g := _current_game();
+  return jsonb_build_object(
+    'alone',   (select count(*) from participants where game_id = g.id and rsvp = 'alone'),
+    'spouse',  (select count(*) from participants where game_id = g.id and rsvp = 'spouse'),
+    'family',  (select count(*) from participants where game_id = g.id and rsvp = 'family'),
+    'kids',    (select coalesce(sum(rsvp_kids), 0) from participants where game_id = g.id and rsvp = 'family'),
+    'cant',    (select count(*) from participants where game_id = g.id and rsvp = 'cant'),
+    'pending', (select count(*) from participants where game_id = g.id and rsvp is null),
+    'people',  coalesce((select jsonb_agg(jsonb_build_object('name', pr.full_name, 'rsvp', pt.rsvp, 'kids', pt.rsvp_kids)
+                          order by lower(pr.full_name))
+                         from participants pt join profiles pr on pr.id = pt.user_id where pt.game_id = g.id), '[]'::jsonb));
+end $$;
+
 -- ---------- Function permissions ------------------------------------
 revoke execute on all functions in schema public from public, anon;
 grant  execute on all functions in schema public to authenticated;
@@ -608,8 +655,10 @@ revoke execute on function public.handle_new_user() from authenticated;
 
 -- ---------- First game ----------------------------------------------
 insert into public.games (title, is_current, status, opt_in_closes_at, draw_at, event_at,
-                          event_label, budget_min, budget_max)
+                          event_label, venue, event_details, budget_min, budget_max)
 select 'Chris Mother Chris Child 2026', true, 'open',
-       '2026-12-10 23:59:00+05:30', '2026-12-11 10:00:00+05:30', '2026-12-27 12:30:00+05:30',
-       'Christmas lunch', 1000, 10000
+       '2026-12-10 23:59:00+05:30', '2026-12-11 10:00:00+05:30', '2026-12-27 11:00:00+05:30',
+       'Christmas lunch', 'Café des Arts',
+       'Join us for fun games, fellowship and a lavish lunch. Unwrap your gift and find out who your Chris Mother is!',
+       1000, 10000
 where not exists (select 1 from public.games);
