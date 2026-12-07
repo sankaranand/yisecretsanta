@@ -826,7 +826,12 @@ sb.auth.onAuthStateChange((_event, session) => {
     S.session = session;
     if (!session) { S.state = null; S.login = { step: "email", email: "", error: "", busy: false, resendAt: 0 }; return render(); }
     if (!had || !S.state) {
-      try { await loadState(); } catch (e) { toast(errText(e)); }
+      try { await loadState(); }
+      catch (e) {
+        // account deleted or session no longer valid: start again at the login screen
+        if (/log in first|JWT|not found|invalid/i.test(errText(e))) { await sb.auth.signOut(); return; }
+        toast(errText(e));
+      }
       render();
     }
   }, 0);
