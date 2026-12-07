@@ -111,10 +111,12 @@ function tabsFor(st) {
 
 function renderShell(body, withTabs) {
   const st = S.state;
+  const gameTitle = (st && st.profile.status === "approved" && st.game?.title) || "Chris Mother Chris Child";
+  document.title = `${gameTitle} · ${CFG.CHAPTER || "Yi"}`;
   const tabs = withTabs ? tabsFor(st).filter((t) => !t.hidden) : [];
   $app.innerHTML = `
     <header class="topbar"><div class="inner">
-      <div><div class="chapter">${esc(CFG.CHAPTER || "Yi")}</div><div class="apptitle">Chris Mother Chris Child</div></div>
+      <div><div class="chapter">${esc(CFG.CHAPTER || "Yi")}</div><div class="apptitle" title="${esc(gameTitle)}">${esc(gameTitle)}</div></div>
       <div class="spacer"></div>
       <button class="linkbtn" data-act="logout">Log out</button>
     </div></header>
@@ -235,7 +237,7 @@ function homeView() {
           <p class="small muted" style="margin:12px 0 0">${g.participant_count} ${g.participant_count === 1 ? "member has" : "members have"} joined so far.</p></div>`
         : `<div class="panel"><h1>Entries are closed</h1><p class="muted" style="margin-top:8px">The last day to join was ${esc(fmtDate(g.opt_in_closes_at))}.</p></div>`;
     } else {
-      main = `<div class="ok-note"><h2>You're in the draw, ${esc(p.full_name.split(" ")[0])}</h2>
+      main = `<div class="ok-note"><h2>You're in the draw for ${esc(g.title)}, ${esc(p.full_name.split(" ")[0])}</h2>
         <p class="small" style="margin:6px 0 0">${g.participant_count} members have joined. You can withdraw any time before the draw.
         <button class="linkbtn small" data-act="leave">Withdraw from the game</button></p></div>
         ${myWishlistHtml()}`;
