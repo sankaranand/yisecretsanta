@@ -77,8 +77,19 @@ do $$ begin
   begin perform public.admin_rsvp_summary(); raise exception 'FAIL';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: members cannot see RSVP summary'; end;
 end $$;
+-- a member who is NOT playing can still RSVP for the lunch
+reset role;
+insert into auth.users(id,email,raw_user_meta_data) values ('00000000-0000-0000-0000-000000000008','g@x.com','{"full_name":"Gita (lunch only)"}');
+set role authenticated;
+select pg_temp.as_user(8);
+select public.set_rsvp('spouse', null);
+select public.get_my_state()->>'joined' as gita_joined, public.get_my_state()->'rsvp' as gita_rsvp;
+-- withdrawing from the game keeps the RSVP
+select pg_temp.as_user(3); select public.leave_game();
+select public.get_my_state()->'rsvp' as bala_rsvp_after_withdraw; select public.join_game();
 select pg_temp.as_user(1);
 select s - 'people' as rsvp_counts from public.admin_rsvp_summary() s;
+select p->>'name' as name, p->>'in_game' as in_game from public.admin_rsvp_summary() s, jsonb_array_elements(s->'people') p where p->>'rsvp' is not null;
 -- withdraw and rejoin before draw
 select pg_temp.as_user(7); select public.leave_game(); select public.join_game();
 

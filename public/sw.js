@@ -1,6 +1,6 @@
 // Service worker: makes the app installable and loads the shell fast.
 // Live data (Supabase) is never cached.
-const VERSION = "yi-santa-v7";
+const VERSION = "yi-santa-v8";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js", "/manifest.webmanifest",
   "/icons/icon-192.png", "/icons/icon-512.png"];
 

@@ -102,7 +102,7 @@ Every push to `main` redeploys the app automatically.
 | Until 10 Dec | Members register and are guided through joining, adding up to 5 wishes and RSVPing for the lunch. They can withdraw any time before the draw. Check **Admin → Members** for names you don't recognise. |
 | 11 Dec | **Admin → Draw → Draw now.** Entries and withdrawals close, and everyone gets an email. If you click it by mistake, **Undo draw** works until the first message is sent. |
 | 11–27 Dec | Members see their Chris Child and message their Chris Child and Chris Mother anonymously. If someone drops out: **Admin → Members → Remove from game**. Their Chris Mother takes over their Chris Child, and nobody else's pairing changes. |
-| Before 27 Dec | **Admin → RSVPs** shows how many are coming alone, with spouse, or with spouse and kids, plus the expected headcount, for booking the venue. **Print** gives a list by name. |
+| Before 27 Dec | **Admin → RSVPs** shows how many are coming alone, with spouse, or with spouse and kids, plus the expected headcount, for booking the venue. Every registered member can RSVP, playing or not; anyone coming who isn't in the gift exchange is marked **Lunch only**. **Print** gives a list by name. |
 | 27 Dec | **Admin → Pairings:** turn off blind mode, then **Print** the list for the reveal. |
 | After the event | **Admin → Settings → Mark game complete.** Next year, use **Start new game** there. Members stay registered. |
 
@@ -116,7 +116,7 @@ Every push to `main` redeploys the app automatically.
 3. RSVP for the lunch, or decide later.
 4. A pointer to everyone's wishlists.
 
-Anyone who skips a step can finish it later from the home screen, and members can change their RSVP any time before the event.
+A member who taps **Not now** on the game still gets the lunch invitation and RSVP. Anyone who registers after entries close goes straight to the RSVP. Anyone who skips a step can finish it later from the home screen, and members can change their RSVP any time before the event. Withdrawing from the game keeps the RSVP.
 
 **Late joiners.** Adding someone after the draw would mean changing at least one existing pairing, so entries stay closed once the draw is done.
 
@@ -129,6 +129,7 @@ If you ran `schema.sql` before these features were added, run these once, in ord
 |---|---|
 | `supabase/migrations/002_no_approval.sql` | Removes the approval step and lets in anyone still waiting. |
 | `supabase/migrations/003_rsvp.sql` | Adds the RSVP. Sets the lunch to 27 Dec, 11 am at Café des Arts, with the invitation text. |
+| `supabase/migrations/004_rsvp_for_everyone.sql` | Lets every registered member RSVP for the lunch, whether or not they play the game. RSVPs already given are kept. |
 
 A fresh install only needs `schema.sql`.
 

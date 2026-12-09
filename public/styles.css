@@ -216,7 +216,7 @@ textarea { min-height: 88px; resize: vertical; }
 .ulist li:first-child { border-top: 0; }
 .ulist .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .ulist .nm { font-weight: 600; }
-.pill { font-size: .72rem; font-weight: 600; font-family: var(--head); padding: 2px 8px; border-radius: 999px; background: #e9eeea; color: var(--muted); }
+.pill { white-space: nowrap; font-size: .72rem; font-weight: 600; font-family: var(--head); padding: 2px 8px; border-radius: 999px; background: #e9eeea; color: var(--muted); }
 .pill.orange { background: #fde3d1; color: #9a4310; }
 .pill.green { background: #dcefe1; color: #1f6a35; }
 .pill.red { background: #f6dcda; color: var(--danger); }
