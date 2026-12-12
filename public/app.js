@@ -233,13 +233,51 @@ function inviteHtml(g) {
     ${g.event_details ? `<p style="margin:8px 0 0">${esc(g.event_details)}</p>` : ""}`;
 }
 
+// Mapped couples share one RSVP ("household"); everyone else answers alone.
+const hasRsvp = (st) => st.household ? !!st.household.answered : !!st.rsvp?.choice;
+const kidsText = (k) => `${k} ${k === 1 ? "kid" : "kids"}`;
+function householdChoice(h) {
+  if (!h || !h.answered || h.me === null || h.partner_coming === null) return "";
+  if (h.me && h.partner_coming) return h.kids ? "both_kids" : "both";
+  if (h.me) return "me_only";
+  if (h.partner_coming) return "partner_only";
+  return "neither";
+}
+function householdLabel(h) {
+  const p = (h.partner || "your partner").split(" ")[0];
+  if (!h.answered) return "Not answered";
+  const kids = h.kids ? ` with ${kidsText(h.kids)}` : "";
+  if (h.me === null || h.partner_coming === null) {
+    const you = h.me === null ? "not answered yet" : h.me ? "coming" : "can't make it";
+    const them = h.partner_coming === null ? "not answered yet" : h.partner_coming ? "coming" : "can't make it";
+    return `You: ${you}. ${p}: ${them}.`;
+  }
+  if (h.me && h.partner_coming) return `Both of you are coming${kids}`;
+  if (h.me) return `Only you are coming${kids}`;
+  if (h.partner_coming) return `Only ${p} is coming${kids}`;
+  return "Neither of you can make it";
+}
+const myRsvpText = (st) => st.household ? householdLabel(st.household) : rsvpLabel(st.rsvp?.choice, st.rsvp?.kids, st.joined);
+
 function rsvpFormHtml(st, saveLabel) {
-  const cur = st.rsvp?.choice || "", kids = st.rsvp?.kids || "";
+  const h = st.household;
+  let opts, cur, kids;
+  if (h) {
+    const p = esc((h.partner || "your partner").split(" ")[0]);
+    opts = [["both", "We're both coming"], ["both_kids", "We're both coming, with kids"], ["me_only", "Only I'm coming"],
+            ["partner_only", `Only ${p} is coming`], ["neither", "Neither of us can make it"]];
+    cur = householdChoice(h); kids = h.kids || "";
+  } else {
+    opts = RSVP.map(([v, l]) => [v, esc(optLabel(v, l, st.joined))]);
+    cur = st.rsvp?.choice || ""; kids = st.rsvp?.kids || "";
+  }
+  const kidsOpen = cur === "family" || cur === "both_kids";
   return `<form data-form="rsvp" class="rsvp" novalidate>
-    <fieldset><legend>Will you be there?</legend>
-    ${RSVP.map(([v, l]) => `<label class="opt-row"><input type="radio" name="choice" value="${v}" ${cur === v ? "checked" : ""}><span>${esc(optLabel(v, l, st.joined))}</span></label>`).join("")}
+    <fieldset><legend>${h ? `Will you and ${esc((h.partner || "").split(" ")[0])} be there?` : "Will you be there?"}</legend>
+    ${h ? `<p class="small muted" style="margin:-2px 0 10px">You share one RSVP. Either of you can answer or change it for both.</p>` : ""}
+    ${opts.map(([v, l]) => `<label class="opt-row"><input type="radio" name="choice" value="${v}" ${cur === v ? "checked" : ""}><span>${l}</span></label>`).join("")}
     </fieldset>
-    <div class="kids" ${cur === "family" ? "" : "hidden"}><label for="rk">How many kids?</label>
+    <div class="kids" ${kidsOpen ? "" : "hidden"}><label for="rk">How many kids?</label>
       <input id="rk" name="kids" type="number" min="1" max="10" inputmode="numeric" value="${esc(kids)}" style="max-width:120px"></div>
     <div class="error" hidden></div>
     <button class="btn sm" style="margin-top:14px">${esc(saveLabel)}</button>
@@ -248,15 +286,17 @@ function rsvpFormHtml(st, saveLabel) {
 }
 
 function rsvpCardHtml(st) {
-  const g = st.game;
+  const g = st.game, h = st.household;
   if (g.status === "complete" || !g.event_at) return "";
-  const cur = st.rsvp?.choice;
-  const open = S.rsvpEditing || !cur;
+  const needsLook = h && h.answered && (h.note || h.me === null || h.partner_coming === null);
+  const open = S.rsvpEditing || !hasRsvp(st);
+  const by = h && h.answered_by === "partner" ? ` <span class="small muted">(answered by ${esc((h.partner || "").split(" ")[0])})</span>` : "";
+  const summary = `<p style="margin:0"><b>${h ? `Your RSVP with ${esc((h.partner || "").split(" ")[0])}:` : "Your RSVP:"}</b> ${esc(myRsvpText(st))}${by}</p>
+    ${needsLook ? `<p class="small" style="margin:8px 0 0;color:var(--saffron-dk)">You each answered separately before, so we combined your answers. Please check this is right${h.note ? "" : " and fill in the missing part"}.</p>` : ""}
+    <button class="linkbtn small" data-act="rsvp-change">${needsLook ? "Check and update" : "Change RSVP"}</button>`;
   return `<div class="section"><h2>You're invited: ${esc(g.event_label || "Christmas event")}</h2>
     <div class="panel invite">${inviteHtml(g)}
-      <div class="rsvp-box">${open ? rsvpFormHtml(st, cur ? "Update RSVP" : "Send RSVP")
-        : `<p style="margin:0"><b>Your RSVP:</b> ${esc(rsvpLabel(cur, st.rsvp.kids, st.joined))}</p>
-           <button class="linkbtn small" data-act="rsvp-change">Change my RSVP</button>`}</div>
+      <div class="rsvp-box">${open ? rsvpFormHtml(st, hasRsvp(st) ? "Update RSVP" : "Send RSVP") : summary}</div>
     </div></div>`;
 }
 
@@ -308,7 +348,7 @@ function onboardView() {
   }
   // done
   const others = Math.max(0, g.participant_count - 1);
-  const rsvpLine = st.rsvp?.choice ? `<p class="small muted">Your RSVP: ${esc(rsvpLabel(st.rsvp.choice, st.rsvp.kids))}. You can change it from the home screen.</p>` : "";
+  const rsvpLine = hasRsvp(st) ? `<p class="small muted">Your RSVP: ${esc(myRsvpText(st))}. You can change it from the home screen.</p>` : "";
   return `${progress}<h1>You're all set</h1>
     <p style="margin-top:10px">You're in the draw for ${esc(g.title)}.${g.draw_at ? ` On ${esc(fmtDate(g.draw_at))} you'll see your Chris Child here, and we'll email you when it's ready.` : ""}</p>
     <div class="panel" style="margin-top:18px"><h2>See who else has joined</h2>
@@ -497,7 +537,9 @@ function adminPeople() {
       ${u.status !== "rejected" && isNew(u) ? '<span class="pill orange">New</span>' : ""}
       ${u.joined ? `<span class="pill green">In game · ${u.wish_count} ${u.wish_count === 1 ? "wish" : "wishes"}</span>` : ""}</div>
     <div class="small muted">${esc(u.email)}${u.mobile ? " · " + esc(u.mobile) : ""} · registered ${esc(fmtDate(u.created_at))}</div>
-    ${u.status === "approved" ? `<div class="small">RSVP: ${esc(rsvpLabel(u.rsvp, u.rsvp_kids, u.joined))}</div>` : ""}
+    ${u.status === "approved" ? `<div class="small">RSVP: ${u.household
+        ? `${esc(adminHouseholdText(u.household, u.full_name))} <span class="muted">(shared with ${esc(u.household.partner)})</span>`
+        : esc(rsvpLabel(u.rsvp, u.rsvp_kids, u.joined))}</div>` : ""}
     ${u.id === S.state.profile.id ? "" : `<div class="acts">
       ${u.status === "rejected" ? `<button class="linkbtn" data-act="u-status" data-id="${u.id}" data-s="approved">Restore access</button>` : ""}
       ${u.status === "approved" && (!u.joined || g.real_status === "open") ? `<button class="linkbtn warn" data-act="u-status" data-id="${u.id}" data-s="rejected" data-n="${esc(u.full_name || u.email)}">Remove access</button>` : ""}
@@ -510,36 +552,94 @@ function adminPeople() {
     <div class="panel" style="margin-top:10px"><ul class="ulist">${users.map(row).join("") || '<li class="muted">No members yet.</li>'}</ul></div>`;
 }
 
+// Household answer from the organiser's point of view (names, not "you").
+function adminHouseholdText(h, me) {
+  if (!h.answered) return "Not answered";
+  const a = (me || "").split(" ")[0], b = (h.partner || "").split(" ")[0];
+  const kids = h.kids ? ` with ${kidsText(h.kids)}` : "";
+  const st = (v) => (v === null ? "no answer" : v ? "coming" : "not coming");
+  if (h.me === null || h.partner_coming === null) return `${a}: ${st(h.me)}, ${b}: ${st(h.partner_coming)}`;
+  if (h.me && h.partner_coming) return `Both coming${kids}`;
+  if (h.me) return `Only ${a} coming${kids}`;
+  if (h.partner_coming) return `Only ${b} coming${kids}`;
+  return "Neither coming";
+}
+
 function adminRsvp(g) {
   if (!S.admin.rsvp) { return pending("rsvp"); }
-  const R = S.admin.rsvp;
-  const heads = R.alone + 2 * R.spouse + 2 * R.family + R.kids;
-  const adults = R.alone + 2 * R.spouse + 2 * R.family;
-  const rows = [
-    ["Coming alone", R.alone, R.alone],
-    ["Coming with spouse", R.spouse, 2 * R.spouse],
-    ["Coming with spouse and kids", R.family, 2 * R.family + R.kids],
-    ["Can't make it", R.cant, 0],
-    ["Not answered yet", R.pending, null],
-  ];
-  const group = (key, title) => {
-    const list = R.people.filter((p) => (p.rsvp || null) === key);
-    return list.length ? `<h3 style="margin:16px 0 6px">${esc(title)} (${list.length})</h3>
-      <p class="small" style="margin:0">${list.map((p) => esc(p.name) + (key === "family" && p.kids ? ` (+${p.kids} ${p.kids === 1 ? "kid" : "kids"})` : "")
-        + (p.in_game ? "" : ` <span class="pill">${["alone", "spouse", "family"].includes(key) ? "Lunch only" : "Not in game"}</span>`)).join(", ")}</p>` : "";
+  const R = S.admin.rsvp, S1 = R.singles, C = R.couples;
+  const heads = R.adults + R.kids;
+  const tag = (inGame, coming) => inGame ? "" : ` <span class="pill">${coming ? "Lunch only" : "Not in game"}</span>`;
+  const kidsBit = (k) => (k ? ` (+${kidsText(k)})` : "");
+
+  // members answering for themselves
+  const singleGroup = (key, title) => {
+    const list = R.single_people.filter((p) => (p.rsvp || null) === key);
+    return list.length ? `<h3 style="margin:14px 0 6px">${esc(title)} (${list.length})</h3>
+      <p class="small" style="margin:0">${list.map((p) => esc(p.name) + (key === "family" ? kidsBit(p.kids) : "") + tag(p.in_game, ["alone", "spouse", "family"].includes(key))).join(", ")}</p>` : "";
   };
+  // couples (both members)
+  const coupleName = (h) => {
+    const first = (n) => esc(n);
+    if (h.kind === "one") {
+      const who = h.a_coming ? h.a : h.b, notWho = h.a_coming ? h.b : h.a;
+      return `${first(who)}${kidsBit(h.kids)} <span class="muted">(${first(notWho)} not coming)</span>` + tag(h.a_coming ? h.a_in_game : h.b_in_game, true);
+    }
+    if (h.kind === "waiting") {
+      const st = (v) => (v === null ? "no answer" : v ? "coming" : "not coming");
+      return `${first(h.a)} (${st(h.a_coming)}) &amp; ${first(h.b)} (${st(h.b_coming)})`;
+    }
+    const lunchOnly = !h.a_in_game && !h.b_in_game;
+    return `${first(h.a)} &amp; ${first(h.b)}${h.kind === "both_kids" ? kidsBit(h.kids) : ""}${lunchOnly ? tag(false, h.kind !== "neither") : ""}`;
+  };
+  const coupleGroup = (kind, title) => {
+    const list = R.households.filter((h) => h.kind === kind);
+    return list.length ? `<h3 style="margin:14px 0 6px">${esc(title)} (${list.length})</h3>
+      <p class="small" style="margin:0">${list.map(coupleName).join("; ")}</p>` : "";
+  };
+
+  const singleRows = [
+    ["Coming alone", S1.alone, S1.alone],
+    ["Coming with spouse", S1.spouse, 2 * S1.spouse],
+    ["Coming with spouse and kids", S1.family, 2 * S1.family + S1.kids],
+    ["Can't make it", S1.cant, 0],
+    ["Not answered yet", S1.pending, null],
+  ];
+  const coupleRows = [
+    ["Both coming", C.both, 2 * C.both],
+    ["Both coming with kids", C.both_kids, 2 * C.both_kids + C.kids],
+    ["Only one coming", C.one, R.households.filter((h) => h.kind === "one").reduce((n, h) => n + 1 + (h.kids || 0), 0)],
+    ["Neither coming", C.neither, 0],
+    ["Waiting for an answer", C.waiting, C.waiting_people || null],
+  ];
+  const table = (head, rows) => `<table class="pairs" style="margin-top:8px"><thead><tr><th>${head}</th><th>${head.startsWith("Couples") ? "Couples" : "Members"}</th><th>People</th></tr></thead>
+    <tbody>${rows.map(([l, n, p]) => `<tr><td>${esc(l)}</td><td>${n}</td><td>${p === null ? "–" : p}</td></tr>`).join("")}</tbody></table>`;
+
+  const flags = R.flags.length ? `<div class="callout" style="margin-top:12px"><h3>Check these couples (${R.flags.length})</h3>
+      <p class="small" style="margin:4px 0 8px">Their earlier separate answers didn't agree. They're counted from each person's own answer, and both partners are asked to check it in the app.</p>
+      <ul class="small" style="margin:0;padding-left:1.2em">${R.flags.map((f) => `<li>${esc(f.note)}</li>`).join("")}</ul></div>` : "";
+
   return `<div class="panel"><div class="row noprint" style="justify-content:space-between"><h2>RSVPs: ${esc(g.event_label || "event")}</h2>
       <button class="btn secondary sm" data-act="print">Print</button></div>
     <h2 class="print-only">${esc(g.title)}: RSVPs for ${esc(g.event_label || "the event")}</h2>
     <p class="small muted" style="margin:4px 0 12px">${esc(g.event_at ? fmtDate(g.event_at, true) : "")}${g.venue ? " · " + esc(g.venue) : ""}</p>
     <div class="headcount"><div><span class="big">${heads}</span><span class="small muted">expected people</span></div>
-      <div><span class="big">${adults}</span><span class="small muted">adults</span></div>
+      <div><span class="big">${R.adults}</span><span class="small muted">adults</span></div>
       <div><span class="big">${R.kids}</span><span class="small muted">kids</span></div></div>
-    <table class="pairs" style="margin-top:14px"><thead><tr><th>Response</th><th>Members</th><th>People</th></tr></thead>
-    <tbody>${rows.map(([l, n, p]) => `<tr><td>${esc(l)}</td><td>${n}</td><td>${p === null ? "–" : p}</td></tr>`).join("")}</tbody></table>
-    <p class="small muted" style="margin:10px 0 0">People = members plus their spouse and kids. Every registered member can RSVP${R.lunch_only ? `; ${R.lunch_only} of those coming ${R.lunch_only === 1 ? "is" : "are"} not in the gift exchange (marked Lunch only), so don't expect a gift for them` : ""}.</p></div>
-    <div class="panel">${group("alone", "Coming alone")}${group("spouse", "Coming with spouse")}${group("family", "Coming with spouse and kids")}${group("cant", "Can't make it")}${group(null, "Not answered yet")}
-      ${R.people.length ? "" : '<p class="muted" style="margin:0">No members have registered yet.</p>'}</div>`;
+    ${flags}
+    <h3 style="margin:18px 0 0">Members answering for themselves</h3>
+    ${table("Response", singleRows)}
+    <p class="small muted" style="margin:8px 0 0">Their spouse comes as a family guest, so "with spouse" counts 2 people.</p>
+    ${R.households.length ? `<h3 style="margin:18px 0 0">Couples who are both members</h3>${table("Couples' answer", coupleRows)}
+      <p class="small muted" style="margin:8px 0 0">Each couple shares one RSVP and is counted once. Map couples in Admin → Draw → Couples.</p>` : ""}
+  </div>
+  <div class="panel">
+    ${coupleGroup("both", "Couples: both coming")}${coupleGroup("both_kids", "Couples: both coming with kids")}${coupleGroup("one", "Couples: only one coming")}
+    ${singleGroup("alone", "Coming alone")}${singleGroup("spouse", "Coming with spouse")}${singleGroup("family", "Coming with spouse and kids")}
+    ${coupleGroup("neither", "Couples: neither coming")}${singleGroup("cant", "Can't make it")}
+    ${coupleGroup("waiting", "Couples: waiting for an answer")}${singleGroup(null, "Not answered yet")}
+    ${R.single_people.length || R.households.length ? "" : '<p class="muted" style="margin:0">No members have registered yet.</p>'}
+  </div>`;
 }
 
 function adminGame(g) {
@@ -720,7 +820,7 @@ $app.addEventListener("submit", async (e) => {
       await loadState();
       const g = S.state.game;
       if (wasFirst && g && g.opt_in_open && !S.state.joined) S.onboard = "join";
-      else if (wasFirst && g && g.status !== "complete" && g.event_at && !S.state.rsvp?.choice) S.onboard = "rsvp";
+      else if (wasFirst && g && g.status !== "complete" && g.event_at && !hasRsvp(S.state)) S.onboard = "rsvp";
       if (!wasFirst) { toast("Details saved"); S.view = "home"; location.hash = "#/home"; }
       return render();
     }
@@ -744,15 +844,22 @@ $app.addEventListener("submit", async (e) => {
     }
     if (kind === "rsvp") {
       if (!fd.choice) return showErr("Choose one of the options.");
-      const kids = fd.choice === "family" ? parseInt(fd.kids, 10) : null;
-      if (fd.choice === "family" && !(kids >= 1 && kids <= 10)) return showErr("Tell us how many kids are coming.");
-      await rpc("set_rsvp", { p_choice: fd.choice, p_kids: kids });
+      const withKids = fd.choice === "family" || fd.choice === "both_kids";
+      const kids = withKids ? parseInt(fd.kids, 10) : null;
+      if (withKids && !(kids >= 1 && kids <= 10)) return showErr("Tell us how many kids are coming.");
+      if (S.state.household) {
+        const map = { both: [true, true], both_kids: [true, true], me_only: [true, false], partner_only: [false, true], neither: [false, false] };
+        const [me, partner] = map[fd.choice];
+        await rpc("set_household_rsvp", { p_me: me, p_partner: partner, p_kids: kids });
+      } else {
+        await rpc("set_rsvp", { p_choice: fd.choice, p_kids: kids });
+      }
       await loadState(); S.rsvpEditing = false;
       if (S.onboard === "rsvp") {
         S.onboard = S.state.joined ? "done" : null; window.scrollTo(0, 0);
         if (!S.onboard) { S.view = "home"; location.hash = "#/home"; }
       }
-      render(); toast(fd.choice === "cant" ? "Thanks for letting us know" : "RSVP saved. See you there!");
+      render(); toast(fd.choice === "cant" || fd.choice === "neither" ? "Thanks for letting us know" : "RSVP saved. See you there!");
       return;
     }
     if (kind === "msg") {
@@ -789,7 +896,7 @@ $app.addEventListener("input", (e) => {
 $app.addEventListener("change", async (e) => {
   if (e.target.name === "choice") {
     const f = e.target.closest("form"); const k = f?.querySelector(".kids");
-    if (k) { k.hidden = e.target.value !== "family"; if (!k.hidden) f.querySelector("#rk").focus(); }
+    if (k) { k.hidden = !["family", "both_kids"].includes(e.target.value); if (!k.hidden) f.querySelector("#rk").focus(); }
     dirty = true;
   }
   if (e.target.dataset.act === "blind") {
@@ -825,9 +932,9 @@ $app.addEventListener("click", async (e) => {
         return render();
       case "rsvp-change": S.rsvpEditing = true; return render();
       case "onboard-skip":
-        if (S.state.game.event_at && !S.state.rsvp?.choice) { S.onboard = "rsvp"; window.scrollTo(0, 0); return render(); }
+        if (S.state.game.event_at && !hasRsvp(S.state)) { S.onboard = "rsvp"; window.scrollTo(0, 0); return render(); }
         S.onboard = null; S.view = "home"; location.hash = "#/home"; return render();
-      case "onboard-next": S.onboard = S.state.game.event_at && !S.state.rsvp?.choice ? "rsvp" : "done"; S.editWish = null; S.addingWish = false; window.scrollTo(0, 0); return render();
+      case "onboard-next": S.onboard = S.state.game.event_at && !hasRsvp(S.state) ? "rsvp" : "done"; S.editWish = null; S.addingWish = false; window.scrollTo(0, 0); return render();
       case "onboard-finish": {
         S.onboard = null; const v = b.dataset.v;
         if (S.view === v) return render();

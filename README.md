@@ -109,6 +109,8 @@ Every push to `main` redeploys the app automatically.
 
 **Hide my Chris Mother.** You are both admin and player. You see every pairing, in the preview and afterwards, except that the name of your own Chris Mother is masked. The list is sorted by Chris Child, so the masked row's position gives nothing away. It's on by default for every super admin; turn it off on event day. Reported messages that involve your Chris Mother also hide her name.
 
+**Couples and the lunch RSVP.** Couples mapped in **Admin → Draw → Couples** share one RSVP. Either partner answers for both: both coming, both coming with kids, only one of them, or neither. The other partner sees the answer and who gave it. Each person can be in only one couple. Members who aren't mapped to a couple answer for themselves as before. If their spouse isn't a Yi member, "coming with spouse" counts 2 people, because the spouse comes as a family guest. **Admin → RSVPs** shows the two groups separately with one combined headcount. When a couple is mapped after both partners already answered separately, their answers are merged. Any contradiction (for example "with spouse" and "can't make it") is listed under **Check these couples**, and both partners are asked in the app to confirm.
+
 **Drop-outs and couples.** If removing someone would leave their Chris Mother matched with her own partner, one other pair is swapped to keep them apart. Only in a very small group (about 5 people) can that be impossible; the Draw and Pairings screens then show a warning.
 
 **Message privacy.** Organisers can't read messages. They see a message only if the person who received it taps **Report**. They can then see who sent it and hide it.
@@ -134,6 +136,7 @@ If you ran `schema.sql` before these features were added, run these once, in ord
 | `supabase/migrations/003_rsvp.sql` | Adds the RSVP. Sets the lunch to 27 Dec, 11 am at Café des Arts, with the invitation text. |
 | `supabase/migrations/004_rsvp_for_everyone.sql` | Lets every registered member RSVP for the lunch, whether or not they play the game. RSVPs already given are kept. |
 | `supabase/migrations/005_couples_and_preview_draw.sql` | Adds couples who are never matched, and the two-step draw (preview, reshuffle, release). Safe whether or not the draw has happened. |
+| `supabase/migrations/006_shared_couple_rsvp.sql` | Gives mapped couples one shared lunch RSVP, so each household is counted once. Merges the answers couples already gave and lists any that contradict each other. |
 
 A fresh install only needs `schema.sql`.
 
