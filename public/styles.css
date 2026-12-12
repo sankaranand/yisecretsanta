@@ -230,6 +230,12 @@ textarea { min-height: 88px; resize: vertical; }
 .switch { display: flex; align-items: center; gap: 12px; cursor: pointer; margin: 0; }
 .switch input { width: 20px; height: 20px; accent-color: var(--saffron); }
 
+.checks { list-style: none; margin: 0; padding: 0; }
+.checks li { padding: 4px 0; font-weight: 600; }
+.checks li.ok { color: var(--leaf); }
+.checks li.bad { color: var(--danger); }
+.couple-form { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+
 /* ---------- Toast & dialog ---------- */
 #toast { position: fixed; left: 50%; bottom: calc(84px + var(--safe-b)); transform: translateX(-50%) translateY(20px);
   background: var(--pine); color: #fff; padding: 11px 18px; border-radius: 12px; font-weight: 600; font-size: .92rem;

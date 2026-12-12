@@ -75,6 +75,10 @@ function confirmDialog({ title, text, ok = "Confirm", danger = false, typeToConf
 /* ---------------- data ---------------- */
 async function loadState() {
   S.state = await rpc("get_my_state");
+  // A prepared-but-unreleased draw ("preview") looks like an open game to
+  // members; admin screens use real_status.
+  const g = S.state.game;
+  if (g) { g.real_status = g.status; if (g.status === "preview") g.status = "open"; }
   return S.state;
 }
 
@@ -483,7 +487,7 @@ function adminView() {
 }
 
 function adminPeople() {
-  if (!S.admin.users) { loadAdmin("users"); return `<p class="muted">Loading members…</p>`; }
+  if (!S.admin.users) { return pending("users"); }
   const g = S.state.game;
   const users = [...S.admin.users].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   const isNew = (u) => Date.now() - Date.parse(u.created_at) < 48 * 3600 * 1000;
@@ -496,7 +500,7 @@ function adminPeople() {
     ${u.status === "approved" ? `<div class="small">RSVP: ${esc(rsvpLabel(u.rsvp, u.rsvp_kids, u.joined))}</div>` : ""}
     ${u.id === S.state.profile.id ? "" : `<div class="acts">
       ${u.status === "rejected" ? `<button class="linkbtn" data-act="u-status" data-id="${u.id}" data-s="approved">Restore access</button>` : ""}
-      ${u.status === "approved" && (!u.joined || g.status === "open") ? `<button class="linkbtn warn" data-act="u-status" data-id="${u.id}" data-s="rejected" data-n="${esc(u.full_name || u.email)}">Remove access</button>` : ""}
+      ${u.status === "approved" && (!u.joined || g.real_status === "open") ? `<button class="linkbtn warn" data-act="u-status" data-id="${u.id}" data-s="rejected" data-n="${esc(u.full_name || u.email)}">Remove access</button>` : ""}
       ${u.status === "approved" ? `<button class="linkbtn" data-act="u-admin" data-id="${u.id}" data-on="${!u.is_admin}">${u.is_admin ? "Remove super admin" : "Make super admin"}</button>` : ""}
       ${u.joined && g.status !== "complete" ? `<button class="linkbtn warn" data-act="u-remove" data-id="${u.id}" data-n="${esc(u.full_name)}">Remove from game</button>` : ""}
     </div>`}</li>`;
@@ -507,7 +511,7 @@ function adminPeople() {
 }
 
 function adminRsvp(g) {
-  if (!S.admin.rsvp) { loadAdmin("rsvp"); return `<p class="muted">Loading RSVPs…</p>`; }
+  if (!S.admin.rsvp) { return pending("rsvp"); }
   const R = S.admin.rsvp;
   const heads = R.alone + 2 * R.spouse + 2 * R.family + R.kids;
   const adults = R.alone + 2 * R.spouse + 2 * R.family;
@@ -563,35 +567,84 @@ function adminGame(g) {
   </div>`;
 }
 
+function couplesHtml() {
+  const C = S.admin.couples, users = S.admin.users;
+  if (!C || !users) { return pending("couples"); }
+  const people = users.filter((u) => u.status === "approved" && u.full_name).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const opts = (sel) => `<option value="">Choose…</option>` + people.map((u) => `<option value="${u.id}">${esc(u.full_name)}${u.joined ? "" : " (not in game)"}</option>`).join("");
+  return `<div class="panel"><h2>Couples</h2>
+    <p class="small muted" style="margin-top:4px">The draw never matches a couple with each other, in either direction.</p>
+    ${C.length ? `<ul class="ulist">${C.map((c) => `<li><div class="top"><span class="nm">${esc(c.a)} &amp; ${esc(c.b)}</span>
+        ${c.both_playing ? "" : '<span class="pill">Not both in game</span>'}</div>
+        <div class="acts"><button class="linkbtn warn" data-act="couple-del" data-id="${c.id}" data-n="${esc(c.a)} & ${esc(c.b)}">Remove</button></div></li>`).join("")}</ul>`
+      : `<p class="muted small">No couples added yet.</p>`}
+    <form data-form="couple" class="couple-form" novalidate>
+      <div class="grid2"><div><label for="ca">Person</label><select id="ca" name="a">${opts()}</select></div>
+      <div><label for="cb">Partner</label><select id="cb" name="b">${opts()}</select></div></div>
+      <div class="error" hidden></div>
+      <button class="btn secondary sm" style="margin-top:12px">Add couple</button>
+    </form></div>`;
+}
+
+function checksHtml(ck) {
+  const line = (ok, text) => `<li class="${ok ? "ok" : "bad"}">${ok ? "✓" : "!"} ${text}</li>`;
+  return `<ul class="checks">
+    ${line(ck.assigned === ck.participants, `${ck.assigned} of ${ck.participants} participants have a Chris Child`)}
+    ${line(ck.couple_matches === 0, ck.couples ? (ck.couple_matches === 0 ? `All ${ck.couples} ${ck.couples === 1 ? "couple" : "couples"} kept apart` : `${ck.couple_matches} ${ck.couple_matches === 1 ? "couple is" : "couples are"} matched with each other`) : "No couples added")}
+    ${line(ck.mutual === 0, ck.mutual === 0 ? "No two people have each other" : `${ck.mutual} pairs have each other`)}
+  </ul>`;
+}
+
+function pairsTableHtml(P) {
+  return `<table class="pairs"><thead><tr><th>Chris Mother</th><th>Chris Child</th>${P.status === "preview" ? "" : "<th>Messages</th>"}</tr></thead>
+    <tbody>${P.pairs.map((r) => `<tr><td>${r.mother === null ? '<span class="muted">Hidden (your Chris Mother)</span>' : esc(r.mother)}</td><td>${esc(r.child)}</td>${P.status === "preview" ? "" : `<td>${r.messages}</td>`}</tr>`).join("")}</tbody></table>`;
+}
+
 function adminDraw(g) {
-  if (g.status === "open") return `<div class="panel"><h2>Draw</h2>
+  const rs = g.real_status;
+  if (rs === "open") return `<div class="panel"><h2>Draw</h2>
     <p style="margin-top:8px"><b>${g.participant_count}</b> members are in the game. ${g.opt_in_open ? `Entries are still open until ${esc(fmtDate(g.opt_in_closes_at, true))}.` : "Entries are closed."}</p>
-    <p class="small muted">The draw puts everyone in one shuffled circle: nobody gets themselves and no two people get each other. Entries and withdrawals close, and every participant gets an email.</p>
-    <button class="btn" data-act="draw" ${g.participant_count < 3 ? "disabled" : ""}>Draw now</button>
-    ${g.participant_count < 3 ? `<p class="small error">At least 3 participants are needed.</p>` : ""}</div>`;
-  return `<div class="panel"><h2>Draw done</h2>
-    <p style="margin-top:8px">Drawn on ${esc(fmtDate(g.drawn_at, true))} with ${g.participant_count} participants.</p>
-    ${g.status === "drawn" ? `<p class="small muted">If you drew by mistake, you can undo it until the first message is sent.</p>
-      <button class="btn danger sm" data-act="undo-draw">Undo draw</button>` : ""}</div>`;
+    <p class="small muted">Preparing the draw shows you the full list of pairings first. You can reshuffle as often as you like. Nothing reaches members until you release it.</p>
+    <button class="btn" data-act="draw" ${g.participant_count < 3 ? "disabled" : ""}>Prepare the draw</button>
+    ${g.participant_count < 3 ? `<p class="small error">At least 3 participants are needed.</p>` : ""}</div>` + couplesHtml();
+
+  if (rs === "preview") {
+    if (!S.admin.pairs) { return pending("pairs"); }
+    const P = S.admin.pairs;
+    return `<div class="callout"><h2>Preview: not released yet</h2>
+      <p class="small" style="margin:6px 0 0">Members can't see anything, and entries are paused. Reshuffle until you're happy, then release.</p></div>
+      <div class="panel" style="margin-top:12px">${checksHtml(P.checks)}
+        <div class="row" style="margin:14px 0 4px"><button class="btn secondary" data-act="reshuffle">Reshuffle</button>
+        <button class="btn" data-act="release">Release the draw</button></div>
+        <button class="linkbtn small" data-act="discard">Discard preview and reopen entries</button></div>
+      <div class="panel">${P.blind ? `<p class="small muted" style="margin-top:0">Your own Chris Mother is hidden. Turn off "Hide my Chris Mother" in Pairings to see it.</p>` : ""}${pairsTableHtml(P)}</div>` + couplesHtml();
+  }
+
+  const ck = S.admin.pairs?.checks;
+  if (!S.admin.pairs && !S.admin.errors.pairs) loadAdmin("pairs");
+  return `<div class="panel"><h2>Draw released</h2>
+    <p style="margin-top:8px">Released on ${esc(fmtDate(g.drawn_at, true))} with ${g.participant_count} participants.</p>
+    ${ck ? checksHtml(ck) : ""}
+    ${rs === "drawn" ? `<p class="small muted">If you released by mistake, you can undo it until the first message is sent.</p>
+      <button class="btn danger sm" data-act="undo-draw">Undo draw</button>` : ""}</div>` + couplesHtml();
 }
 
 function adminPairs() {
   const g = S.state.game;
-  if (g.status === "open") return `<div class="panel"><p>Pairings appear after the draw.</p></div>`;
-  if (!S.admin.pairs) { loadAdmin("pairs"); return `<p class="muted">Loading…</p>`; }
+  if (g.real_status === "open") return `<div class="panel"><p style="margin:0">Pairings appear once you prepare the draw.</p></div>`;
+  if (!S.admin.pairs) { return pending("pairs"); }
   const P = S.admin.pairs;
   const blindBox = `<div class="panel noprint"><label class="switch"><input type="checkbox" data-act="blind" ${S.state.profile.blind_mode ? "checked" : ""}>
-    <span><b>Blind mode</b><br><span class="small muted">Hides all pairings from you so you don't find out your own Chris Mother. Turn it off on event day to run the reveal.</span></span></label></div>`;
-  if (P.blind) return blindBox + `<div class="panel"><p style="margin:0">Pairings are hidden while blind mode is on.</p></div>`;
-  return blindBox + `<div class="panel"><div class="row noprint" style="justify-content:space-between;margin-bottom:8px"><h2>Pairings (${P.pairs.length})</h2>
+    <span><b>Hide my Chris Mother</b><br><span class="small muted">Masks the one name that would tell you who is buying for you. Turn it off on event day to print the full list for the reveal.</span></span></label></div>`;
+  return blindBox + `<div class="panel"><div class="row noprint" style="justify-content:space-between;margin-bottom:8px"><h2>Pairings (${P.pairs.length})${P.status === "preview" ? " · preview" : ""}</h2>
     <button class="btn secondary sm" data-act="print">Print</button></div>
     <h2 class="print-only">${esc(g.title)}: pairings</h2>
-    <table class="pairs"><thead><tr><th>Chris Mother</th><th>Chris Child</th><th>Messages</th></tr></thead>
-    <tbody>${P.pairs.map((r) => `<tr><td>${esc(r.mother)}</td><td>${esc(r.child)}</td><td>${r.messages}</td></tr>`).join("")}</tbody></table></div>`;
+    ${P.checks.couple_matches ? `<p class="error" style="margin-top:0">${P.checks.couple_matches} ${P.checks.couple_matches === 1 ? "couple is" : "couples are"} matched with each other. This can only happen after a drop-out in a very small group.</p>` : ""}
+    ${pairsTableHtml(P)}</div>`;
 }
 
 function adminReports() {
-  if (!S.admin.reported) { loadAdmin("reported"); return `<p class="muted">Loading…</p>`; }
+  if (!S.admin.reported) { return pending("reported"); }
   const R = S.admin.reported;
   return `<h2>Reported messages</h2>
     <p class="small muted" style="margin:4px 0 12px">Messages are private. You only see one here if the person who received it reported it.</p>
@@ -603,14 +656,31 @@ function adminReports() {
       : `<div class="panel"><p style="margin:0" class="muted">No reported messages.</p></div>`}`;
 }
 
+// Admin data is fetched on demand. A failed fetch is shown once (with a retry
+// button) instead of being retried on every redraw.
+S.admin.errors = {};
+const LOAD_LABEL = { users: "members", pairs: "pairings", couples: "couples", reported: "reported messages", rsvp: "RSVPs" };
+function pending(what) {
+  const err = S.admin.errors[what];
+  if (err) return `<div class="panel"><p class="error" style="margin-top:0">Couldn't load ${LOAD_LABEL[what]}: ${esc(err)}</p>
+    <p class="small muted">If the app was just updated, make sure the latest update script has been run in Supabase.</p>
+    <button class="btn secondary sm" data-act="adm-retry" data-w="${what}">Try again</button></div>`;
+  loadAdmin(what);
+  return `<p class="muted">Loading ${LOAD_LABEL[what]}…</p>`;
+}
+const inFlight = new Set();
 async function loadAdmin(what) {
+  if (inFlight.has(what) || S.admin.errors[what]) return;
+  inFlight.add(what);
   try {
     if (what === "users") S.admin.users = await rpc("admin_list_users");
     if (what === "pairs") S.admin.pairs = await rpc("admin_pairings");
+    if (what === "couples") { [S.admin.couples, S.admin.users] = await Promise.all([rpc("admin_list_couples"), rpc("admin_list_users")]); }
     if (what === "reported") S.admin.reported = await rpc("admin_reported_messages");
     if (what === "rsvp") S.admin.rsvp = await rpc("admin_rsvp_summary");
-  } catch (e) { toast(errText(e)); }
-  if (S.view === "admin") render();
+  } catch (e) { S.admin.errors[what] = errText(e); }
+  inFlight.delete(what);
+  if (S.view === "admin" && !isBusyTyping()) render();
 }
 
 /* ---------------- after render ---------------- */
@@ -661,6 +731,15 @@ $app.addEventListener("submit", async (e) => {
       S.editWish = null; S.addingWish = false; S.directory = null;
       await loadState(); render();
       toast(editing ? "Wish saved" : "Wish added");
+      return;
+    }
+    if (kind === "couple") {
+      if (!fd.a || !fd.b) return showErr("Choose both people.");
+      if (fd.a === fd.b) return showErr("Choose two different people.");
+      await rpc("admin_add_couple", { p_a: fd.a, p_b: fd.b });
+      S.admin.couples = null; S.admin.pairs = null;
+      const rs = S.state.game.real_status;
+      render(); toast(rs === "preview" ? "Couple added. Reshuffle so the preview follows it." : rs === "open" ? "Couple added" : "Couple added. It applies to future draws.");
       return;
     }
     if (kind === "rsvp") {
@@ -768,8 +847,9 @@ $app.addEventListener("click", async (e) => {
         if (!(await confirmDialog({ title: "Report this message?", text: "The organisers will be able to read it and see who sent it, so they can step in.", ok: "Report", danger: true }))) return;
         await rpc("report_message", { p_id: id }); await loadMessages(); return toast("Reported to the organisers");
       // admin
-      case "adm-tab": S.admin.tab = b.dataset.t; S.admin.users = S.admin.tab === "people" ? null : S.admin.users;
-        if (S.admin.tab === "pairs") S.admin.pairs = null; if (S.admin.tab === "rsvp") S.admin.rsvp = null; if (S.admin.tab === "reports") S.admin.reported = null; return render();
+      case "adm-retry": delete S.admin.errors[b.dataset.w]; return render();
+      case "adm-tab": S.admin.errors = {}; S.admin.tab = b.dataset.t; S.admin.users = S.admin.tab === "people" ? null : S.admin.users;
+        if (S.admin.tab === "pairs" || S.admin.tab === "draw") S.admin.pairs = null; if (S.admin.tab === "draw") S.admin.couples = null; if (S.admin.tab === "rsvp") S.admin.rsvp = null; if (S.admin.tab === "reports") S.admin.reported = null; return render();
       case "u-status": {
         const s = b.dataset.s;
         if (s === "rejected" && !(await confirmDialog({ title: `Remove ${b.dataset.n || "this person"}?`, text: "They won't be able to use the app, and they're taken out of the game if they joined. You can restore access later.", ok: "Remove access", danger: true }))) return;
@@ -782,20 +862,34 @@ $app.addEventListener("click", async (e) => {
         await rpc("admin_set_admin", { p_user: id, p_is_admin: on }); S.admin.users = null; render(); return toast("Updated");
       }
       case "u-remove": {
-        const drawn = S.state.game.status === "drawn";
-        if (!(await confirmDialog({ title: `Remove ${b.dataset.n} from the game?`, text: drawn ? "Their Chris Mother will take over their Chris Child. Nobody else's pairing changes." : "They'll be taken out of the draw.", ok: "Remove", danger: true }))) return;
-        await rpc("admin_remove_participant", { p_user: id }); S.admin.users = null; S.directory = null; await loadState(); render(); return toast("Removed from the game");
+        const rs = S.state.game.real_status;
+        const text = rs === "drawn" ? "Their Chris Mother will take over their Chris Child. Nobody else's pairing changes, unless that would match a couple; then one other pair is swapped."
+          : rs === "preview" ? "This throws away the current preview. Prepare the draw again afterwards." : "They'll be taken out of the draw.";
+        if (!(await confirmDialog({ title: `Remove ${b.dataset.n} from the game?`, text, ok: "Remove", danger: true }))) return;
+        await rpc("admin_remove_participant", { p_user: id }); S.admin.users = null; S.admin.pairs = null; S.directory = null; await loadState(); render(); return toast("Removed from the game");
       }
-      case "draw": {
-        const n = S.state.game.participant_count;
-        if (!(await confirmDialog({ title: "Run the draw?", typeToConfirm: "DRAW", ok: "Run the draw",
-          text: `<b>${n} participants</b> will be matched. Entries and withdrawals close straight away, and every participant gets an email telling them to open the app and see their Chris Child.` }))) return;
+      case "draw":
+      case "reshuffle":
         b.disabled = true;
-        await rpc("admin_draw"); notify({ type: "draw" }); await loadState(); render(); return toast("Draw done. Participants are being emailed.");
+        await rpc("admin_draw"); S.admin.pairs = null; await loadState(); render();
+        return toast(act === "draw" ? "Preview ready. Members can't see it yet." : "Reshuffled");
+      case "release": {
+        const n = S.state.game.participant_count;
+        if (!(await confirmDialog({ title: "Release the draw?", typeToConfirm: "RELEASE", ok: "Release the draw",
+          text: `These pairings go live for <b>${n} participants</b>. Each one sees their Chris Child, and the app emails them. This can only be undone until the first message is sent.` }))) return;
+        b.disabled = true;
+        await rpc("admin_release_draw"); notify({ type: "draw" }); S.admin.pairs = null; await loadState(); render();
+        return toast("Draw released. Participants are being emailed.");
       }
+      case "discard":
+        if (!(await confirmDialog({ title: "Discard this preview?", text: "The pairings are thrown away and entries reopen. Nothing was sent to members.", ok: "Discard preview" }))) return;
+        await rpc("admin_discard_draw"); S.admin.pairs = null; await loadState(); render(); return toast("Preview discarded");
+      case "couple-del":
+        if (!(await confirmDialog({ title: `Remove ${b.dataset.n}?`, text: "They'll no longer be kept apart in the draw. A draw that's already released doesn't change.", ok: "Remove", danger: true }))) return;
+        await rpc("admin_delete_couple", { p_id: id }); S.admin.couples = null; S.admin.pairs = null; render(); return toast("Couple removed");
       case "undo-draw":
         if (!(await confirmDialog({ title: "Undo the draw?", text: "All pairings are deleted and entries reopen. Participants who already looked will have seen their old Chris Child.", ok: "Undo draw", danger: true }))) return;
-        await rpc("admin_undo_draw"); await loadState(); render(); return toast("Draw undone");
+        await rpc("admin_undo_draw"); S.admin.pairs = null; await loadState(); render(); return toast("Draw undone");
       case "print": window.print(); return;
       case "hide-msg": await rpc("admin_hide_message", { p_id: id, p_hidden: b.dataset.h === "true" }); S.admin.reported = null; render(); return;
       case "complete":

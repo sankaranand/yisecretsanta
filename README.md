@@ -100,13 +100,16 @@ Every push to `main` redeploys the app automatically.
 | When | What you do |
 |---|---|
 | Until 10 Dec | Members register and are guided through joining, adding up to 5 wishes and RSVPing for the lunch. They can withdraw any time before the draw. Check **Admin → Members** for names you don't recognise. |
-| 11 Dec | **Admin → Draw → Draw now.** Entries and withdrawals close, and everyone gets an email. If you click it by mistake, **Undo draw** works until the first message is sent. |
+| Before the draw | **Admin → Draw → Couples:** add every couple who is playing. The draw never matches a couple with each other, in either direction. |
+| 11 Dec | **Admin → Draw → Prepare the draw.** You see the full list of pairings and three checks (everyone has a Chris Child, couples kept apart, no two people have each other). **Reshuffle** as often as you like; members see nothing and entries are paused meanwhile. **Release the draw** (type RELEASE to confirm) makes it live and emails everyone. **Undo draw** works until the first message is sent. |
 | 11–27 Dec | Members see their Chris Child and message their Chris Child and Chris Mother anonymously. If someone drops out: **Admin → Members → Remove from game**. Their Chris Mother takes over their Chris Child, and nobody else's pairing changes. |
 | Before 27 Dec | **Admin → RSVPs** shows how many are coming alone, with spouse, or with spouse and kids, plus the expected headcount, for booking the venue. Every registered member can RSVP, playing or not; anyone coming who isn't in the gift exchange is marked **Lunch only**. **Print** gives a list by name. |
-| 27 Dec | **Admin → Pairings:** turn off blind mode, then **Print** the list for the reveal. |
+| 27 Dec | **Admin → Pairings:** turn off **Hide my Chris Mother**, then **Print** the full list for the reveal. |
 | After the event | **Admin → Settings → Mark game complete.** Next year, use **Start new game** there. Members stay registered. |
 
-**Blind mode.** You are both admin and player, so blind mode is on by default and hides all pairings from you. This includes reported messages that involve you. Every new super admin starts with blind mode on.
+**Hide my Chris Mother.** You are both admin and player. You see every pairing, in the preview and afterwards, except that the name of your own Chris Mother is masked. The list is sorted by Chris Child, so the masked row's position gives nothing away. It's on by default for every super admin; turn it off on event day. Reported messages that involve your Chris Mother also hide her name.
+
+**Drop-outs and couples.** If removing someone would leave their Chris Mother matched with her own partner, one other pair is swapped to keep them apart. Only in a very small group (about 5 people) can that be impossible; the Draw and Pairings screens then show a warning.
 
 **Message privacy.** Organisers can't read messages. They see a message only if the person who received it taps **Report**. They can then see who sent it and hide it.
 
@@ -130,6 +133,7 @@ If you ran `schema.sql` before these features were added, run these once, in ord
 | `supabase/migrations/002_no_approval.sql` | Removes the approval step and lets in anyone still waiting. |
 | `supabase/migrations/003_rsvp.sql` | Adds the RSVP. Sets the lunch to 27 Dec, 11 am at Café des Arts, with the invitation text. |
 | `supabase/migrations/004_rsvp_for_everyone.sql` | Lets every registered member RSVP for the lunch, whether or not they play the game. RSVPs already given are kept. |
+| `supabase/migrations/005_couples_and_preview_draw.sql` | Adds couples who are never matched, and the two-step draw (preview, reshuffle, release). Safe whether or not the draw has happened. |
 
 A fresh install only needs `schema.sql`.
 
